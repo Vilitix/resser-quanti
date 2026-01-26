@@ -1,48 +1,142 @@
 from bs4 import BeautifulSoup
 import json
 import re
+from difflib import SequenceMatcher
 
 
 def is_caps_lock(text):
     """
     Checks if the text is primarily uppercase letters.
+    Requires at least 2 letters to avoid single-letter noise.
     """
-    # Remove characters that are not letters to check if the letters are all uppercase
-    # We also want to ensure there is at least one letter to avoid keeping "1,67" if considered.
     letters = re.sub(r'[^a-zA-Z]', '', text)
-    if not letters:
+    if len(letters) < 2:
         return False
     return letters.isupper()
 
-def extract_caps_rows(ocr_content: str):
+def extract_items(ocr_content: str):
     """
-    Parses HTML-like OCR content and extracts rows where the first cell is in CAPS LOCK.
-    Returns a list of cleaned product names.
+    Parses OCR content and extracts product names.
+    Handles both HTML-like tables (Auchan) and plain text lines (Leclerc).
     """
     soup = BeautifulSoup(ocr_content, 'html.parser')
-    rows = []
+    raw_items = [] # List of (name, price)
     
-    for tr in soup.find_all('tr'):
-        cells = tr.find_all('td')
-        if not cells:
-            continue        
-        first_cell_text = cells[0].get_text(strip=True)
-        
-        if is_caps_lock(first_cell_text):
-            row_data = cells[0].get_text(strip=True)
-            # Because name in certain tickets start and end with technical characters
-            row_data = re.sub(r'^\*', '', row_data)
-            row_data = re.sub(r'\.$', '', row_data)
-            rows.append(row_data)
+    # 1. Try Auchan-style HTML extraction
+    if soup.find('tr'):
+        for tr in soup.find_all('tr'):
+            cells = tr.find_all('td')
+            if not cells:
+                continue        
+            first_cell_text = cells[0].get_text(strip=True)
             
-    return rows
+            # Simple CAPS check for Auchan
+            if is_caps_lock(first_cell_text):
+                item_name = first_cell_text
+                item_name = re.sub(r'^\*', '', item_name)
+                item_name = re.sub(r'\.$', '', item_name)
+                
+                price = "0.00"
+                if len(cells) > 1:
+                    price = cells[-1].get_text(strip=True)
+
+                if item_name not in ["TVA", "TOTAL", "NET", "BRUT", "TVA%"]:
+                    raw_items.append((item_name, price))
+    
+    # 2. Try Leclerc-style/Plain Text extraction
+    if not raw_items:
+        lines = ocr_content.split('\n')
+        in_item_section = False
+        footer_markers = ["reste à payer", "carte bancaire", "merci de votre visite", "bons de reduction", "cumul disponible", "total remises"]
+        
+        pending_item_name = None
+        
+        for line in lines:
+            clean_line = line.strip()
+            if not clean_line:
+                continue
+            
+            lower_line = clean_line.lower()
+            
+            # Section detection
+            if ">>" in clean_line or any(m in lower_line for m in ["epicerie", "cremerie", "volaill", "fruits", "legumes", "traiteur", "charcuter", "saurisserie"]):
+                in_item_section = True
+                pending_item_name = None 
+                continue
+            
+            if any(marker in lower_line for marker in footer_markers) or ("total" in lower_line and "articles" in lower_line):
+                in_item_section = False
+                continue
+
+            if in_item_section:
+                # Check for multiplier line: e.g. "3 X 1.42€ 4.26"
+                is_multiplier_line = re.search(r'\d+\s*[Xx]\s*\d+[.,]\d{2}', clean_line)
+                
+                # Check for price at end: e.g. "9.73"
+                price_match = re.search(r'(\d+[.,]\d{2})$', clean_line)
+                
+                if is_multiplier_line:
+                    # If we had a pending name from the line above, it's definitely an item
+                    if pending_item_name:
+                        # Extract the total price for this multiplier line if present
+                        m_price = price_match.group(1) if price_match else "0.00"
+                        raw_items.append((pending_item_name, m_price))
+                        pending_item_name = None
+                    continue # Skip the multiplier line itself
+                
+                if price_match:
+                    item_name = clean_line[:price_match.start()].strip()
+                    item_name = re.sub(r'^\* ', '', item_name)
+                    item_name = re.sub(r'[,. ]+$', '', item_name)
+                    price = price_match.group(1)
+                    
+                    if is_caps_lock(item_name):
+                        raw_items.append((item_name, price))
+                        pending_item_name = None
+                    elif pending_item_name:
+                        # Price belongs to the name on the line above
+                        raw_items.append((pending_item_name, price))
+                        pending_item_name = None
+                else:
+                    # Line with no price - could be a product name (Leclerc style)
+                    if is_caps_lock(clean_line) and len(clean_line) > 3:
+                        pending_item_name = clean_line
+    
+    # Final cleanup and fuzzy deduplication
+    final_names = []
+    
+    for i, (name, price) in enumerate(raw_items):
+        # Clean current name
+        name = re.sub(r'^\* ', '', name)
+        name = re.sub(r'[,. ]+$', '', name)
+        
+        # Filter out some common non-food noise
+        if any(noise in name for noise in ["TICKET L.E.", "POINTS", "SOLDE"]):
+            continue
+
+        # Fuzzy check against NEXT item to see if current is a misread
+        # (OCR sometimes repeats a block with better quality)
+        is_misread = False
+        if i + 1 < len(raw_items):
+            next_name, next_price = raw_items[i+1]
+            next_name = re.sub(r'^\* ', '', next_name).strip(" ,.")
+            
+            if price == next_price and name != next_name:
+                similarity = SequenceMatcher(None, name, next_name).ratio()
+                if similarity > 0.6: # High fuzzy match but not identical
+                    is_misread = True # Skip this one in favor of the next one
+        
+        if not is_misread:
+            final_names.append(name)
+                
+    return final_names
 
 def extract_to_json(ocr_content: str) -> str:
     """
     Complete processing from OCR string to JSON string.
     Includes retail chain detection and item list.
     """
-    items = extract_caps_rows(ocr_content)
+    items = extract_items(ocr_content)
     
     # Detect retail chain
     chain = "unknown"
