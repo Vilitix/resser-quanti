@@ -47,7 +47,7 @@ def extract_to_json(ocr_content: str) -> str:
     # Detect retail chain
     chain = "unknown"
     ocr_lower = ocr_content.lower()
-    known_chains = ["auchan", "leclerc", "carrefour"]
+    known_chains = ["auchan", "leclerc", "carrefour", "lidl", "intermarche", "superu", "biocoop", "monoprix", "match"]
     
     for c in known_chains:
         if c in ocr_lower:
