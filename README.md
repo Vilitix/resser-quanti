@@ -48,6 +48,25 @@ Example JSON output:
 }
 ```
 
+### Fuzzy Search
+Perform fuzzy matching between OCR-extracted item names and the Open Food Facts (OFF) database.
+
+**Prerequisite: MongoDB Database**
+This feature requires a local MongoDB instance with the Open Food Facts database imported:
+- **Database Name**: `off`
+- **Collection Name**: `products`
+- **Recommended Indexes**: `code`, `_keywords`, `product_name_fr`
+
+Usage:
+```bash
+python fuzzy_search.py "Pates spaghettoni Barilla"
+```
+
+The script handles:
+- **Normalization**: Stripping accents and case normalization for OCR compatibility.
+- **Multi-field matching**: Searching across `_keywords`, `product_name_fr`, `generic_name_fr`, and `brands_tags`.
+- **Ranking**: A custom scoring system based on keyword density and string similarity (`SequenceMatcher`).
+
 ## Future Work
 - **Dockerization**: A fully dockerized version of this repository will be available soon for easier deployment and environment consistency.
 
