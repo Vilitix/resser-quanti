@@ -49,13 +49,13 @@ export default function FileUploader({ onFileSelect, isLoading }) {
     };
 
     return (
-        <div className="w-full max-w-xl mx-auto mb-8">
+        <div className="w-full max-w-2xl mx-auto mb-8">
             <motion.div
                 layout
-                className={`relative overflow-hidden rounded-2xl border-2 border-dashed transition-all duration-300 ${dragActive
-                    ? "border-blue-500 bg-blue-500/10 shadow-[0_0_30px_rgba(59,130,246,0.3)]"
-                    : "border-slate-700 hover:border-slate-500 bg-slate-900/50"
-                    } ${isLoading ? "opacity-50 pointer-events-none" : ""}`}
+                className={`relative overflow-hidden rounded-3xl border transition-all duration-500 ${dragActive
+                    ? "border-zinc-200 bg-white/[0.02]"
+                    : "border-zinc-800 bg-zinc-900/20 hover:border-zinc-700"
+                    } ${isLoading ? "opacity-40 pointer-events-none" : ""}`}
                 onDragEnter={handleDrag}
                 onDragLeave={handleDrag}
                 onDragOver={handleDrag}
@@ -69,25 +69,22 @@ export default function FileUploader({ onFileSelect, isLoading }) {
                     disabled={isLoading}
                 />
 
-                <div className="flex flex-col items-center justify-center py-16 px-4 text-center">
-                    <div className="mb-6 relative">
-                        <div className="absolute inset-0 bg-blue-500 blur-2xl opacity-20 rounded-full"></div>
-                        <div className="relative bg-slate-800 p-4 rounded-full shadow-xl">
-                            <Upload className="w-8 h-8 text-blue-400" />
-                        </div>
+                <div className="flex flex-col items-center justify-center py-20 px-6 text-center">
+                    <div className="mb-8 p-5 rounded-2xl bg-zinc-900 border border-zinc-800 shadow-sm">
+                        <Upload className="w-6 h-6 text-zinc-400" />
                     </div>
 
-                    <h3 className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-blue-200 to-indigo-200 mb-2">
-                        Déposer votre reçu
+                    <h3 className="text-xl font-medium text-white mb-2">
+                        {isLoading ? "Traitement en cours..." : "Importer un reçu"}
                     </h3>
-                    <p className="text-slate-400 max-w-xs mx-auto mb-6 text-sm">
-                        Glissez et déposez votre PDF ou Image ici, ou cliquez pour parcourir.
+                    <p className="text-zinc-500 max-w-xs mx-auto mb-8 text-sm font-light leading-relaxed">
+                        Glissez votre document ici ou sélectionnez un fichier depuis votre ordinateur.
                     </p>
 
-                    <div className="flex gap-2 text-xs text-slate-500">
-                        <span className="bg-slate-800/50 px-2 py-1 rounded border border-slate-700">PDF</span>
-                        <span className="bg-slate-800/50 px-2 py-1 rounded border border-slate-700">JPG</span>
-                        <span className="bg-slate-800/50 px-2 py-1 rounded border border-slate-700">PNG</span>
+                    <div className="flex gap-3 text-[10px] font-bold text-zinc-600 uppercase tracking-widest">
+                        <span className="px-2 py-1 rounded-md border border-zinc-800">PDF</span>
+                        <span className="px-2 py-1 rounded-md border border-zinc-800">JPG</span>
+                        <span className="px-2 py-1 rounded-md border border-zinc-800">PNG</span>
                     </div>
                 </div>
 
@@ -96,8 +93,8 @@ export default function FileUploader({ onFileSelect, isLoading }) {
                     <motion.div
                         initial={{ top: 0 }}
                         animate={{ top: "100%" }}
-                        transition={{ repeat: Infinity, duration: 1.5, ease: "linear" }}
-                        className="absolute left-0 right-0 h-1 bg-gradient-to-r from-transparent via-blue-500 to-transparent shadow-[0_0_20px_rgba(59,130,246,0.8)] z-0"
+                        transition={{ repeat: Infinity, duration: 2, ease: "linear" }}
+                        className="absolute left-0 right-0 h-px bg-white/20 z-0"
                     />
                 )}
             </motion.div>
@@ -108,10 +105,10 @@ export default function FileUploader({ onFileSelect, isLoading }) {
                         initial={{ opacity: 0, y: -10 }}
                         animate={{ opacity: 1, y: 0 }}
                         exit={{ opacity: 0 }}
-                        className="mt-4 p-4 rounded-xl bg-red-500/10 border border-red-500/20 text-red-200 flex items-center gap-3"
+                        className="mt-6 p-4 rounded-2xl bg-red-950/20 border border-red-900/30 text-red-400 flex items-center justify-center gap-3"
                     >
-                        <AlertCircle className="w-5 h-5 flex-shrink-0" />
-                        <span className="text-sm">{error}</span>
+                        <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                        <span className="text-xs font-medium uppercase tracking-wider">{error}</span>
                     </motion.div>
                 )}
             </AnimatePresence>

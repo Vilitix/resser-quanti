@@ -39,6 +39,8 @@ dependencies:
   - xz=5.6.4=h5eee18b_1
   - zlib=1.3.1=hb25bd0a_0
   - pip:
+      - annotated-doc==0.0.4
+      - annotated-types==0.7.0
       - anyio==4.12.1
       - beautifulsoup4==4.14.3
       - bs4==0.0.2
@@ -47,6 +49,7 @@ dependencies:
       - cuda-bindings==12.9.4
       - cuda-pathfinder==1.3.3
       - dnspython==2.8.0
+      - fastapi==0.128.0
       - filelock==3.20.3
       - fsspec==2026.1.0
       - h11==0.16.0
@@ -77,13 +80,17 @@ dependencies:
       - nvidia-nvtx-cu12==12.8.90
       - packaging==26.0
       - pillow==12.1.0
+      - pydantic==2.12.5
+      - pydantic-core==2.41.5
       - pymongo==4.16.0
       - pypdfium2==5.3.0
+      - python-multipart==0.0.22
       - pyyaml==6.0.3
       - regex==2026.1.15
       - safetensors==0.7.0
       - shellingham==1.5.4
       - soupsieve==2.8.3
+      - starlette==0.50.0
       - sympy==1.14.0
       - tokenizers==0.22.2
       - torch==2.10.0
@@ -93,3 +100,5 @@ dependencies:
       - triton==3.6.0
       - typer-slim==0.21.1
       - typing-extensions==4.15.0
+      - typing-inspection==0.4.2
+      - uvicorn==0.40.0

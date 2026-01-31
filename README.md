@@ -67,6 +67,30 @@ The script handles:
 - **Multi-field matching**: Searching across `_keywords`, `product_name_fr`, `generic_name_fr`, and `brands_tags`.
 - **Ranking**: A custom scoring system based on keyword density and string similarity (`SequenceMatcher`).
 
+## Web Interface
+
+The project includes a modern web interface for easier interaction.
+
+### 1. Start the Backend API
+The backend is powered by FastAPI and handles file uploads and OCR processing.
+
+```bash
+# Ensure the conda environment is active
+conda activate pidr
+python server.py
+```
+The API will be available at `http://localhost:8000`.
+
+### 2. Start the Frontend
+The frontend is built with React, Vite, and Tailwind CSS.
+
+```bash
+cd web
+npm install  # First time only
+npm run dev
+```
+The interface will be available at `http://localhost:5173`.
+
 ## Future Work
 - **Dockerization**: A fully dockerized version of this repository will be available soon for easier deployment and environment consistency.
 

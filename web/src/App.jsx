@@ -35,51 +35,68 @@ function App() {
   };
 
   return (
-    <div className="min-h-screen py-12 px-4 sm:px-6 relative overflow-hidden">
-      {/* Background blobs */}
-      <div className="fixed top-0 left-0 w-full h-full overflow-hidden pointer-events-none -z-10">
-        <div className="absolute top-[-10%] left-[-10%] w-[40%] h-[40%] bg-indigo-600/20 blur-[120px] rounded-full mix-blend-screen"></div>
-        <div className="absolute bottom-[-10%] right-[-10%] w-[40%] h-[40%] bg-blue-600/20 blur-[120px] rounded-full mix-blend-screen"></div>
-        <div className="absolute top-[30%] left-[30%] w-[30%] h-[30%] bg-purple-600/10 blur-[100px] rounded-full mix-blend-screen opacity-50"></div>
-      </div>
+    <div className="min-h-screen py-16 px-4 sm:px-6 bg-zinc-950 text-zinc-100">
+      {/* Subtle Grainy Overlay if needed, but keeping it clean for now */}
+      <div className="fixed inset-0 pointer-events-none opacity-[0.03] bg-[url('https://grainy-gradients.vercel.app/noise.svg')] brightness-100 contrast-150"></div>
 
-      {/* Main Content */}
-      <div className="max-w-5xl mx-auto">
-        <header className="flex flex-col items-center mb-16 text-center">
-          <motion.h1
-            initial={{ y: 20, opacity: 0 }}
+      <div className="max-w-6xl mx-auto relative z-10">
+        <header className="flex flex-col items-center mb-20 text-center">
+          <motion.div
+            initial={{ y: 10, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.1, duration: 0.5 }}
-            className="text-5xl md:text-6xl font-extrabold tracking-tight mb-4"
+            transition={{ duration: 0.6 }}
+            className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-zinc-900 border border-zinc-800 text-[10px] font-bold tracking-[0.2em] text-zinc-500 uppercase mb-6"
           >
-            <span className="bg-clip-text text-transparent bg-gradient-to-r from-white via-indigo-100 to-blue-200">
-              RESSER Quanti
-            </span>
+            <ScanLine className="w-3 h-3" />
+            Quantification de Plastique
+          </motion.div>
+
+          <motion.h1
+            initial={{ y: 10, opacity: 0 }}
+            animate={{ y: 0, opacity: 1 }}
+            transition={{ delay: 0.1, duration: 0.6 }}
+            className="text-4xl md:text-5xl font-medium tracking-tight mb-4 text-white"
+          >
+            RESSER Quanti
           </motion.h1>
 
           <motion.p
-            initial={{ y: 20, opacity: 0 }}
+            initial={{ y: 10, opacity: 0 }}
             animate={{ y: 0, opacity: 1 }}
-            transition={{ delay: 0.2, duration: 0.5 }}
-            className="text-slate-400 text-lg max-w-lg"
+            transition={{ delay: 0.2, duration: 0.6 }}
+            className="text-zinc-500 text-sm max-w-sm font-light leading-relaxed"
           >
-            Ajouter votre reçu pour suivre votre quantité de déchet plastique.
+            Analysez vos tickets de caisse pour mesurer votre impact environnemental.
           </motion.p>
         </header>
 
-        <main>
-          <FileUploader onFileSelect={handleFileUpload} isLoading={isLoading} />
+        <main className="space-y-24">
+          <section>
+            <FileUploader onFileSelect={handleFileUpload} isLoading={isLoading} />
+          </section>
 
-          <div className="mt-12">
-            {/* Placeholder for loading state if needed specially, but FileUploader handles visual cue */}
-            <ReceiptDetails data={data} />
-          </div>
+          <AnimatePresence>
+            {data && (
+              <motion.section
+                initial={{ opacity: 0, y: 20 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.5 }}
+              >
+                <div className="flex items-center gap-4 mb-8">
+                  <div className="h-px flex-1 bg-zinc-800"></div>
+                  <h2 className="text-[10px] font-bold text-zinc-600 uppercase tracking-[0.3em]">Résultats de l'analyse</h2>
+                  <div className="h-px flex-1 bg-zinc-800"></div>
+                </div>
+                <ReceiptDetails data={data} />
+              </motion.section>
+            )}
+          </AnimatePresence>
         </main>
 
-        <footer className="mt-24 text-center text-slate-600 text-sm">
-          <p className="flex items-center justify-center gap-2">
-            <ScanLine className="w-4 h-4" />
-            RESSER Quanti Project &copy; 2026
+        <footer className="mt-32 pb-12 text-center text-zinc-700 text-[10px] font-medium tracking-widest uppercase">
+          <p className="flex items-center justify-center gap-3">
+            <span className="w-1 h-1 rounded-full bg-zinc-800"></span>
+            <span>RESSER Project 2026</span>
           </p>
         </footer>
       </div>

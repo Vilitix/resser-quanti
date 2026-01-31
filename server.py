@@ -9,6 +9,8 @@ from typing import List
 # Import existing OCR modules
 import ocr
 import extract_from_ocr
+import fuzzy_search
+import dbtoplastic
 
 app = FastAPI(title="RESSER Quanti API")
 
@@ -57,8 +59,38 @@ async def upload_file(file: UploadFile = File(...)):
         print("Extracting items from OCR text...")
         json_output_str = extract_from_ocr.extract_to_json(ocr_text)
         
-        # Parse JSON string back to dict for FastAPI response
+        # Parse JSON string back to dict
         result_data = json.loads(json_output_str)
+        items = result_data.get("items", [])
+        
+        enriched_items = []
+        for item_name in items:
+            # 1. Fuzzy search for the product code
+            print(f"Fuzzy searching for: {item_name}")
+            matches = fuzzy_search.fuzzy_find_product(item_name, limit=1)
+            
+            enrichment = {
+                "ocr_name": item_name,
+                "db_name": None,
+                "code": None,
+                "plastic_info": None
+            }
+            
+            if matches:
+                best_match = matches[0]
+                enrichment["db_name"] = best_match.get("product_name_fr") or best_match.get("product_name")
+                enrichment["code"] = best_match.get("code")
+                
+                # 2. Get plastic info using the code
+                print(f"Getting plastic info for: {enrichment['code']}")
+                plastic_info = dbtoplastic.get_plastic_info(enrichment["code"])
+                if "error" not in plastic_info:
+                    enrichment["plastic_info"] = plastic_info
+            
+            enriched_items.append(enrichment)
+        
+        # Update result data with enriched items
+        result_data["items"] = enriched_items
         
         return result_data
 

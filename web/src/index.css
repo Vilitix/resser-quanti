@@ -5,16 +5,17 @@
     --background: 240 10% 3.9%;
     --foreground: 0 0% 98%;
   }
- 
+
   body {
-    @apply bg-slate-950 text-slate-50 antialiased;
-    background: radial-gradient(circle at 50% -20%, #1e1b4b, #020617);
+    @apply bg-zinc-950 text-zinc-100 antialiased;
+    background: #09090b;
+    /* Pure neutral dark */
     min-height: 100vh;
   }
 }
 
 @layer utilities {
-    .glass-panel {
-        @apply bg-white/5 backdrop-blur-xl border border-white/10 shadow-xl;
-    }
+  .glass-panel {
+    @apply bg-white/5 backdrop-blur-xl border border-white/10 shadow-xl;
+  }
 }
