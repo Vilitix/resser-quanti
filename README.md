@@ -2,7 +2,7 @@
 
 RESSER Quanti is a tool for extracting and analyzing food receipt data using OCR and fuzzy matching against the Open Food Facts database.
 
-## Installation & Usage (Docker) - Recommended
+## Installation & Usage (Docker) - Recommended (12.5 GB)
 
 The easiest way to run the project is using Docker. It handles all dependencies, including the database, backend, and frontend.
 
