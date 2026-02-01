@@ -1,4 +1,5 @@
-model_path = "/home/arthur/models/LightOnOCR-2-1B"
+import os
+model_path = os.getenv("OCR_MODEL_PATH", "/home/arthur/models/LightOnOCR-2-1B")
 
 import torch
 import os
@@ -13,6 +14,7 @@ from transformers import LightOnOcrForConditionalGeneration, LightOnOcrProcessor
 
 device = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
 dtype = torch.float32 if device == "mps" else torch.bfloat16
+print(f"OCR Model running on device: {device}")
 
 model = LightOnOcrForConditionalGeneration.from_pretrained(model_path, torch_dtype=dtype).to(device)
 processor = LightOnOcrProcessor.from_pretrained(model_path)

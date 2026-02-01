@@ -1,0 +1,15 @@
+fastapi
+uvicorn
+pymongo
+python-multipart
+# Use lighter cpu version for default docker build, user can override to cuda if they have nvidia-docker
+torch
+pillow
+pypdfium2
+# Install transformers from main branch for latest models like LightOnOcr
+git+https://github.com/huggingface/transformers.git
+accelerate
+sentencepiece
+protobuf
+beautifulsoup4
+torchvision

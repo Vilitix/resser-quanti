@@ -1,4 +1,5 @@
 import pymongo
+import os
 import re
 
 def get_plastic_info(product_code):
@@ -7,8 +8,10 @@ def get_plastic_info(product_code):
     information about the plastics used in its packaging.
     """
     try:
+
         # Connect to MongoDB
-        client = pymongo.MongoClient("mongodb://localhost:27017/", serverSelectionTimeoutMS=2000)
+        mongo_uri = os.getenv("MONGO_URI", "mongodb://localhost:27017/")
+        client = pymongo.MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
         db = client["off"]
         collection = db["products"]
         

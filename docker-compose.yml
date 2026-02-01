@@ -1,0 +1,53 @@
+services:
+  backend:
+    build:
+      context: ./backend/src
+      dockerfile: Dockerfile.backend
+    container_name: resser_backend
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./backend/src:/app
+      # Model is now built into the image
+      # - /home/arthur/models/LightOnOCR-2-1B:${OCR_MODEL_PATH:-/models/LightOnOCR-2-1B}
+    environment:
+      - MONGO_URI=mongodb://mongo:27017/
+      # Default Path is now /app/models/LightOnOCR-2-1B set in Dockerfile
+      # - OCR_MODEL_PATH=${OCR_MODEL_PATH:-/models/LightOnOCR-2-1B}
+    depends_on:
+      - mongo
+    command: uvicorn server:app --host 0.0.0.0 --port 8000 --reload
+    # deploy:
+    #   resources:
+    #     reservations:
+    #       devices:
+    #         - driver: nvidia
+    #           count: 1
+    #           capabilities: [gpu]
+
+  frontend:
+    image: node:18-slim
+    container_name: resser_frontend
+    working_dir: /app
+    ports:
+      - "5173:5173"
+    volumes:
+      - ./frontend:/app
+    environment:
+      - VITE_API_URL=http://backend:8000
+    command: sh -c "npm install && npm run dev -- --host"
+    depends_on:
+      - backend
+
+  mongo:
+    image: mongo:latest
+    container_name: resser_mongo
+    ports:
+      - "27017:27017"
+    volumes:
+      - ./backend/data/off_slim.gz:/mongo_dump/off_slim.gz
+      - ./backend/data/mongo-init.sh:/docker-entrypoint-initdb.d/init-restore.sh
+      - mongo_data:/data/db
+
+volumes:
+  mongo_data:

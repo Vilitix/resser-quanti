@@ -1,0 +1,42 @@
+FROM python:3.11-slim
+WORKDIR /app
+
+# Install system dependencies
+# libgl1-mesa-glx and libglib2.0-0 are often needed for cv2/pillow/pdf tools
+# git is needed to install transformers from source
+RUN apt-get update && apt-get install -y \
+    build-essential \
+    libgl1 \
+    libglib2.0-0 \
+    git \
+    && rm -rf /var/lib/apt/lists/*
+
+# Copy the specific requirement file
+COPY requirements.txt .
+
+# Install any needed packages specified in requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+# Download the OCR model during build
+# We use the huggingface hub to download and save it locally inside the image
+RUN python -c "from transformers import AutoModel, AutoProcessor; \
+    model_id = 'lightonai/LightOnOCR-2-1B'; \
+    save_dir = '/models/LightOnOCR-2-1B'; \
+    from transformers import LightOnOcrForConditionalGeneration, LightOnOcrProcessor; \
+    print(f'Downloading {model_id} to {save_dir}...'); \
+    LightOnOcrForConditionalGeneration.from_pretrained(model_id).save_pretrained(save_dir); \
+    LightOnOcrProcessor.from_pretrained(model_id).save_pretrained(save_dir); \
+    print('Download complete.')"
+
+# Copy the rest of the application code
+COPY . .
+
+# Expose port 8000
+EXPOSE 8000
+
+# Define environment variables (can be overridden in docker-compose)
+ENV MONGO_URI="mongodb://mongo:27017/"
+ENV OCR_MODEL_PATH="/models/LightOnOCR-2-1B"
+
+# Run the application
+CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]

@@ -8,27 +8,61 @@ import ReceiptDetails from './components/ReceiptDetails';
 function App() {
   const [isLoading, setIsLoading] = useState(false);
   const [data, setData] = useState(null);
+  const [logs, setLogs] = useState([]);
 
   const handleFileUpload = async (file) => {
     setIsLoading(true);
     setData(null);
+    setLogs([]);
 
     const formData = new FormData();
     formData.append('file', file);
 
     try {
-      const response = await axios.post('http://localhost:8000/api/upload', formData, {
-        headers: {
-          'Content-Type': 'multipart/form-data',
-        },
+      const response = await fetch('http://localhost:8000/api/upload', {
+        method: 'POST',
+        body: formData,
       });
 
-      // Simulate a small delay for the "processing" effect if it's too fast, 
-      // but usually OCR takes time so it's fine.
-      setData(response.data);
+      if (!response.ok) {
+        throw new Error(`HTTP error! status: ${response.status}`);
+      }
+
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+
+        // Process all complete lines
+        buffer = lines.pop(); // Keep the incomplete line in the buffer
+
+        for (const line of lines) {
+          if (!line.trim()) continue;
+          try {
+            const event = JSON.parse(line);
+            if (event.type === 'log') {
+              setLogs(prev => [...prev, event.message]);
+            } else if (event.type === 'result') {
+              setData(event.data);
+            } else if (event.type === 'error') {
+              console.error("Backend error:", event.message);
+              alert(`Erreur: ${event.message}`);
+            }
+          } catch (e) {
+            console.error("Error parsing stream line:", e);
+          }
+        }
+      }
+
     } catch (error) {
       console.error("Upload error:", error);
-      alert("Failed to process receipt. Please try again.");
+      alert("Erreur lors du traitement du ticket.");
     } finally {
       setIsLoading(false);
     }
@@ -73,6 +107,23 @@ function App() {
         <main className="space-y-24">
           <section>
             <FileUploader onFileSelect={handleFileUpload} isLoading={isLoading} />
+
+            {/* Logs Display */}
+            {logs.length > 0 && !data && (
+              <div className="mt-8 max-w-xl mx-auto font-mono text-xs text-zinc-500 space-y-1 bg-zinc-900/50 p-4 rounded border border-zinc-800/50">
+                {logs.map((log, i) => (
+                  <motion.div
+                    key={i}
+                    initial={{ opacity: 0, x: -10 }}
+                    animate={{ opacity: 1, x: 0 }}
+                  >
+                    <span className="text-zinc-600 mr-2">[{new Date().toLocaleTimeString()}]</span>
+                    {log}
+                  </motion.div>
+                ))}
+                <div className="animate-pulse text-zinc-400">_</div>
+              </div>
+            )}
           </section>
 
           <AnimatePresence>

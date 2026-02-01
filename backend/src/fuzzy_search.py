@@ -1,4 +1,5 @@
 import pymongo
+import os
 import sys
 import re
 import unicodedata
@@ -19,8 +20,10 @@ def fuzzy_find_product(query_str, limit=5):
     Prioritizes matches in _keywords, then product_name_fr and generic_name_fr.
     Handles accent normalization for OCR compatibility.
     """
+
     try:
-        client = pymongo.MongoClient("mongodb://localhost:27017/", serverSelectionTimeoutMS=2000)
+        mongo_uri = os.getenv("MONGO_URI", "mongodb://localhost:27017/")
+        client = pymongo.MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
         db = client["off"]
         collection = db["products"]
         # Verify connection
