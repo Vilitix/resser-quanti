@@ -96,7 +96,7 @@ dependencies:
       - torch==2.10.0
       - torchvision==0.25.0
       - tqdm==4.67.1
-      - transformers==5.0.0.dev0
+      - git+https://github.com/huggingface/transformers.git
       - triton==3.6.0
       - typer-slim==0.21.1
       - typing-extensions==4.15.0
