@@ -107,17 +107,7 @@ function Home() {
                         Analysez vos tickets de caisse pour mesurer votre impact environnemental.
                     </motion.p>
 
-                    {/* Link to Camera Test */}
-                    <motion.div
-                        initial={{ opacity: 0 }}
-                        animate={{ opacity: 1 }}
-                        transition={{ delay: 0.5 }}
-                        className="mt-6"
-                    >
-                        <Link to="/camera-test" className="text-xs text-indigo-400 hover:text-indigo-300 underline underline-offset-4">
-                            Test Caméra
-                        </Link>
-                    </motion.div>
+
 
                 </header>
 
