@@ -18,4 +18,17 @@
   .glass-panel {
     @apply bg-white/5 backdrop-blur-xl border border-white/10 shadow-xl;
   }
+  
+  @keyframes scan-y {
+    0%, 100% { transform: translateY(-30px); opacity: 0; }
+    50% { opacity: 1; }
+    10% { transform: translateY(0); opacity: 1; }
+    90% { transform: translateY(0); opacity: 1; }
+    0% { top: 10%; }
+    100% { top: 90%; }
+  }
+
+  .animate-scan-y {
+    animation: scan-y 2s ease-in-out infinite;
+  }
 }

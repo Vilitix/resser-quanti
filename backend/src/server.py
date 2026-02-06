@@ -12,6 +12,7 @@ import ocr
 import extract_from_ocr
 import fuzzy_search
 import dbtoplastic
+import dictionnary_ticket
 
 app = FastAPI(title="RESSER Quanti API")
 
@@ -23,6 +24,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Initialize mapping table
+mapping_table = dictionnary_ticket.load_from_csv()
+
+@app.post("/api/mapping/confirm")
+async def confirm_mapping(item_name: str, chain: str, barcode: str):
+    """
+    Manually confirm a mapping and save it to the CSV.
+    """
+    global mapping_table
+    dictionnary_ticket.add_to_table(mapping_table, item_name, chain, barcode)
+    dictionnary_ticket.save_to_csv(mapping_table)
+    return {"status": "success", "message": f"Mapping saved for {item_name}"}
 
 from fastapi.responses import StreamingResponse
 
@@ -53,6 +67,7 @@ async def upload_file(file: UploadFile = File(...)):
             file.file.close()
 
     async def process_receipt():
+        global mapping_table
         try:
             # 1. OCR Step
             yield json.dumps({"type": "log", "message": "Analyse de l'image en cours..."}) + "\n"
@@ -66,50 +81,72 @@ async def upload_file(file: UploadFile = File(...)):
             # 2. Extraction Step
             yield json.dumps({"type": "log", "message": "Extraction des articles..."}) + "\n"
             json_output_str = extract_from_ocr.extract_to_json(ocr_text)
-            t2 = time.time()
             
             result_data = json.loads(json_output_str)
             items = result_data.get("items", [])
-            yield json.dumps({"type": "log", "message": f"{len(items)} articles trouvés. Début de l'enrichissement..."}) + "\n"
+            chain = result_data.get("chain", "unknown")
+            
+            yield json.dumps({"type": "log", "message": f"{len(items)} articles trouvés ({chain}). Début de l'enrichissement..."}) + "\n"
 
-            # 3. Enrichment Step (Fuzzy + Plastic)
+            # 3. Enrichment Step (Mapping Table + Fuzzy + Plastic)
             enriched_items = []
-            t3 = time.time()
             
             for index, item_name in enumerate(items):
                 t_item_start = time.time()
                 yield json.dumps({"type": "log", "message": f"Traitement de : {item_name}..."}) + "\n"
                 
-                # Fuzzy Search
-                matches = fuzzy_search.fuzzy_find_product(item_name, limit=1)
-                t_fuzzy = time.time()
-                
                 enrichment = {
                     "ocr_name": item_name,
                     "db_name": None,
                     "code": None,
-                    "plastic_info": None
+                    "plastic_info": None,
+                    "source": "fuzzy" # Default source
                 }
                 
-                match_msg = ""
-                if matches:
-                    best_match = matches[0]
-                    enrichment["db_name"] = best_match.get("product_name_fr") or best_match.get("product_name")
-                    enrichment["code"] = best_match.get("code")
-                    match_msg = f" (Trouvé: {enrichment['db_name']})"
+                # --- Search Phase ---
+                t_search_start = time.time()
+                
+                # Check Mapping Table first
+                barcode = dictionnary_ticket.is_in_table(mapping_table, item_name, chain)
+                
+                if barcode:
+                    t_search_end = time.time()
+                    enrichment["code"] = barcode
+                    enrichment["source"] = "mapping"
+                    search_info = f"CSV ({t_search_end - t_search_start:.4f}s)"
+                else:
+                    # Fuzzy Search
+                    matches = fuzzy_search.fuzzy_find_product(item_name, limit=1)
+                    t_search_end = time.time()
                     
-                    # Plastic Info
+                    if matches:
+                        best_match = matches[0]
+                        enrichment["code"] = best_match.get("code")
+                        search_info = f"Fuzzy ({t_search_end - t_search_start:.3f}s)"
+                        
+                        # NO LONGER AUTO-SAVING: Confirmation is now manual from frontend
+                    else:
+                        search_info = f"ECHEC ({t_search_end - t_search_start:.3f}s)"
+                
+                # --- DB Enrichment Phase ---
+                t_db_start = time.time()
+                if enrichment["code"]:
                     plastic_info = dbtoplastic.get_plastic_info(enrichment["code"])
                     if "error" not in plastic_info:
                         enrichment["plastic_info"] = plastic_info
+                        enrichment["db_name"] = plastic_info.get("product_name")
+                t_db_end = time.time()
                 
                 enriched_items.append(enrichment)
                 t_item_end = time.time()
                 
-                # Yield progress for this item
+                # Final log for this item
+                total_item_time = t_item_end - t_item_start
+                db_time = t_db_end - t_db_start
+                
                 yield json.dumps({
                     "type": "log", 
-                    "message": f"Article {index+1}/{len(items)} traité en {t_item_end - t_item_start:.3f}s{match_msg}"
+                    "message": f"[{index+1}/{len(items)}] {item_name} | Rech: {search_info} | DB: {db_time:.3f}s | Total: {total_item_time:.3f}s"
                 }) + "\n"
 
             t4 = time.time()
@@ -133,3 +170,4 @@ async def upload_file(file: UploadFile = File(...)):
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=8000)
+

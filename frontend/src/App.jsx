@@ -19,7 +19,7 @@ function App() {
     formData.append('file', file);
 
     try {
-      const apiUrl = `http://${window.location.hostname}:8000/api/upload`;
+      const apiUrl = `/api/upload`;
       const response = await fetch(apiUrl, {
         method: 'POST',
         body: formData,

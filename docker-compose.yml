@@ -45,7 +45,7 @@ services:
     ports:
       - "27017:27017"
     volumes:
-      - ./backend/data/off_slim.gz:/mongo_dump/off_slim.gz
+      - ./backend/data:/mongo_dump
       - ./backend/data/mongo-init.sh:/docker-entrypoint-initdb.d/init-restore.sh
       - mongo_data:/data/db
 

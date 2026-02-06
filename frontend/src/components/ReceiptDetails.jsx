@@ -1,13 +1,65 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, ShoppingBag, Store, Info, Package, Scale, ChevronRight } from 'lucide-react';
+import { Check, X, ShoppingBag, Store, Info, Package, Scale, ChevronRight, Database, Camera, ArrowLeft } from 'lucide-react';
+import BarcodeScanner from './BarcodeScanner';
 
 export default function ReceiptDetails({ data }) {
     const [selectedId, setSelectedId] = useState(null);
+    const [confirmedItems, setConfirmedItems] = useState({}); // { index: 'confirmed' | 'rejected' }
+
+    const [rejectedItemIndex, setRejectedItemIndex] = useState(null);
+    const [isScanning, setIsScanning] = useState(false);
+    const [scannedBarcode, setScannedBarcode] = useState(null);
 
     if (!data) return null;
 
     const { chain, items } = data;
+
+    const handleConfirm = async (e, index, item, manualBarcode = null) => {
+        if (e) e.stopPropagation();
+        const barcodeToSave = manualBarcode || item.code;
+        try {
+            const apiUrl = `/api/mapping/confirm?item_name=${encodeURIComponent(item.ocr_name)}&chain=${encodeURIComponent(chain)}&barcode=${encodeURIComponent(barcodeToSave)}`;
+            const response = await fetch(apiUrl, { method: 'POST' });
+            if (response.ok) {
+                setConfirmedItems(prev => ({ ...prev, [index]: 'confirmed' }));
+                resetState();
+            }
+        } catch (err) {
+            console.error("Failed to confirm mapping:", err);
+        }
+    };
+
+    const handleRejectClick = (e, index) => {
+        e.stopPropagation();
+        setSelectedId(index);
+        setRejectedItemIndex(index);
+        setIsScanning(false);
+        setScannedBarcode(null);
+    };
+
+    const startScanner = (e) => {
+        e.stopPropagation();
+        setIsScanning(true);
+    };
+
+    const handleScan = (barcode) => {
+        setScannedBarcode(barcode);
+        setIsScanning(false);
+    };
+
+    const resetState = () => {
+        setRejectedItemIndex(null);
+        setIsScanning(false);
+        setScannedBarcode(null);
+        setSelectedId(null);
+    };
+
+    const finalizeRejectSession = (e, index) => {
+        if (e) e.stopPropagation();
+        setConfirmedItems(prev => ({ ...prev, [index]: 'rejected' }));
+        resetState();
+    };
 
     const container = {
         hidden: { opacity: 0 },
@@ -36,7 +88,7 @@ export default function ReceiptDetails({ data }) {
             <div className={`lg:col-span-2 bg-zinc-900/40 backdrop-blur-md rounded-2xl overflow-hidden border border-white/5 shadow-2xl font-mono flex flex-col transition-all duration-500`}>
                 <div className="bg-white/5 px-6 py-4 border-b border-white/5 flex items-center justify-between">
                     <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-zinc-400 tracking-widest uppercase">{chain}</span>
+                        <span className="text-xs font-bold text-zinc-400 tracking-widest uppercase text-white">{chain}</span>
                     </div>
                 </div>
 
@@ -55,12 +107,19 @@ export default function ReceiptDetails({ data }) {
                         {items.map((item, index) => {
                             const hasPlastic = item.plastic_info?.has_plastic;
                             const isSelected = selectedId === index;
+                            const isFuzzy = item.source === 'fuzzy';
+                            const confirmationStatus = confirmedItems[index];
 
                             return (
                                 <motion.button
                                     key={index}
                                     variants={itemAnim}
-                                    onClick={() => setSelectedId(isSelected ? null : index)}
+                                    onClick={() => {
+                                        if (rejectedItemIndex !== index) {
+                                            setSelectedId(isSelected ? null : index);
+                                            setRejectedItemIndex(null);
+                                        }
+                                    }}
                                     className={`group flex items-center gap-4 w-full text-left py-3 px-4 rounded-xl border transition-all duration-300 ${isSelected
                                         ? 'bg-white/[0.04] border-zinc-700 shadow-sm'
                                         : 'hover:bg-white/[0.02] border-transparent hover:border-white/5'
@@ -70,10 +129,15 @@ export default function ReceiptDetails({ data }) {
                                         {(index + 1).toString().padStart(2, '0')}
                                     </span>
                                     <div className="flex flex-col flex-1 min-w-0">
-                                        <span className={`text-sm truncate uppercase tracking-tight font-medium transition-colors ${isSelected ? 'text-white' : 'text-zinc-400 group-hover:text-zinc-200'
-                                            }`}>
-                                            {item.ocr_name}
-                                        </span>
+                                        <div className="flex items-center gap-2">
+                                            <span className={`text-sm truncate uppercase tracking-tight font-medium transition-colors ${isSelected ? 'text-white' : 'text-zinc-400 group-hover:text-zinc-200'
+                                                }`}>
+                                                {item.ocr_name}
+                                            </span>
+                                            {item.source === 'mapping' && (
+                                                <Database className="w-3 h-3 text-zinc-600" title="Found in local DB" />
+                                            )}
+                                        </div>
                                         {item.db_name && (
                                             <span className="text-[10px] text-zinc-600 truncate opacity-70">
                                                 ID: {item.db_name}
@@ -81,7 +145,39 @@ export default function ReceiptDetails({ data }) {
                                         )}
                                     </div>
 
-                                    {hasPlastic && (
+                                    {/* Action Buttons for Fuzzy Matches */}
+                                    {isFuzzy && !confirmationStatus && (
+                                        <div className="flex items-center gap-1">
+                                            <button
+                                                onClick={(e) => handleConfirm(e, index, item)}
+                                                className="p-1.5 rounded-lg bg-green-500/10 hover:bg-green-500/20 text-green-500/60 hover:text-green-500 transition-colors"
+                                                title="Confirm & Save to Mapping DB"
+                                            >
+                                                <Check className="w-3.5 h-3.5" />
+                                            </button>
+                                            <button
+                                                onClick={(e) => handleRejectClick(e, index)}
+                                                className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-500/60 hover:text-red-500 transition-colors"
+                                                title="Ignore"
+                                            >
+                                                <X className="w-3.5 h-3.5" />
+                                            </button>
+                                        </div>
+                                    )}
+
+                                    {confirmationStatus === 'confirmed' && (
+                                        <div className="flex items-center gap-1 text-[10px] font-bold text-green-500/80 bg-green-500/5 px-2 py-1 rounded uppercase">
+                                            <Check className="w-3 h-3" /> Saved
+                                        </div>
+                                    )}
+
+                                    {confirmationStatus === 'rejected' && (
+                                        <div className="flex items-center gap-1 text-[10px] font-bold text-red-500/80 bg-red-500/5 px-2 py-1 rounded uppercase">
+                                            <X className="w-3 h-3" /> Rejeté
+                                        </div>
+                                    )}
+
+                                    {hasPlastic && !isFuzzy && (
                                         <div className="flex items-center gap-2 shrink-0">
                                             <span className="text-[9px] font-bold text-orange-500/80 bg-orange-500/5 px-1.5 py-0.5 rounded uppercase">Plastic</span>
                                         </div>
@@ -113,69 +209,171 @@ export default function ReceiptDetails({ data }) {
                             exit={{ opacity: 0, x: 20 }}
                             className="bg-zinc-900/40 backdrop-blur-xl rounded-2xl border border-white/5 p-6 shadow-2xl sticky top-8"
                         >
-                            <div className="flex items-center gap-3 mb-6">
-                                <div className="p-2 bg-white/5 rounded-lg border border-white/5">
-                                    <Info className="w-5 h-5 text-zinc-400" />
+                            <div className="flex items-center justify-between mb-6">
+                                <div className="flex items-center gap-3">
+                                    <div className="p-2 bg-white/5 rounded-lg border border-white/5">
+                                        <Info className="w-5 h-5 text-zinc-400" />
+                                    </div>
+                                    <div>
+                                        <h3 className="text-sm font-bold text-white uppercase tracking-wider">Détails du produit</h3>
+                                        <p className="text-[10px] text-zinc-600 font-mono">CODE: {selectedItem.code || 'UNKNOWN'}</p>
+                                    </div>
                                 </div>
-                                <div>
-                                    <h3 className="text-sm font-bold text-white uppercase tracking-wider">Détails du produit</h3>
-                                    <p className="text-[10px] text-zinc-600 font-mono">CODE: {selectedItem.code || 'UNKNOWN'}</p>
-                                </div>
+                                {rejectedItemIndex !== null && (
+                                    <button onClick={resetState} className="text-zinc-600 hover:text-zinc-400 transition-colors">
+                                        <ArrowLeft className="w-4 h-4" />
+                                    </button>
+                                )}
                             </div>
 
                             <div className="space-y-6">
-                                <section>
-                                    <label className="text-[10px] uppercase font-bold text-zinc-600 tracking-widest mb-2 block">Correspondance Base de données</label>
-                                    <div className="bg-white/[0.02] rounded-xl p-4 border border-white/5">
-                                        <p className="text-xs text-zinc-400 leading-relaxed italic">
-                                            "{selectedItem.db_name || 'Aucun résultat trouvé dans O.F.F.'}"
-                                        </p>
-                                    </div>
-                                </section>
-
-                                {selectedItem.plastic_info?.has_plastic ? (
-                                    <section className="space-y-4">
-                                        <label className="text-[10px] uppercase font-bold text-zinc-600 tracking-widest block">Composition Plastique</label>
-
-                                        <div className="space-y-3">
-                                            {selectedItem.plastic_info.details.map((detail, idx) => (
-                                                <div key={idx} className="bg-white/[0.02] rounded-xl p-4 border border-white/5 hover:bg-white/[0.04] transition-colors">
-                                                    <div className="flex items-center justify-between mb-2">
-                                                        <div className="flex items-center gap-2">
-                                                            <Package className="w-3 h-3 text-zinc-600" />
-                                                            <span className="text-[11px] font-bold text-zinc-400 uppercase">{detail.shape}</span>
-                                                        </div>
-                                                        {detail.weight && (
-                                                            <div className="flex items-center gap-1.5 px-2 py-0.5 bg-orange-500/5 rounded">
-                                                                <Scale className="w-2.5 h-2.5 text-orange-900/60" />
-                                                                <span className="text-[9px] font-bold text-zinc-400">{detail.weight}g</span>
-                                                            </div>
-                                                        )}
-                                                    </div>
-                                                    <p className="text-[10px] text-zinc-600 lowercase font-mono">{detail.material}</p>
+                                {rejectedItemIndex === selectedId ? (
+                                    <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
+                                        {isScanning ? (
+                                            <BarcodeScanner
+                                                onScan={handleScan}
+                                                onClose={() => setIsScanning(false)}
+                                            />
+                                        ) : scannedBarcode ? (
+                                            <section className="bg-blue-500/5 border border-blue-500/20 rounded-xl p-6 text-center space-y-4">
+                                                <div className="w-12 h-12 bg-blue-500/10 rounded-full flex items-center justify-center mx-auto">
+                                                    <Check className="w-6 h-6 text-blue-500" />
                                                 </div>
-                                            ))}
-                                        </div>
+                                                <h4 className="text-xs font-bold text-white uppercase tracking-tight">Code Identifié : {scannedBarcode}</h4>
 
-                                        <div className="mt-8 pt-6 border-t border-white/5">
-                                            <div className="flex items-center justify-between">
-                                                <span className="text-[10px] font-bold text-zinc-600 uppercase">Poids Total Plastique</span>
-                                                <span className="text-xl font-black text-white tabular-nums">
-                                                    {selectedItem.plastic_info.total_plastic_weight?.toFixed(2) || '0.00'}
-                                                    <span className="text-xs ml-1 opacity-40">g</span>
+                                                <a
+                                                    href={`https://fr.openfoodfacts.org/produit/${scannedBarcode}`}
+                                                    target="_blank"
+                                                    rel="noopener noreferrer"
+                                                    className="inline-flex items-center gap-2 text-[10px] text-zinc-400 hover:text-white transition-colors underline underline-offset-4"
+                                                >
+                                                    Vérifier sur Open Food Facts <ChevronRight className="w-3 h-3" />
+                                                </a>
+
+                                                <p className="text-[10px] text-zinc-500 italic">Est-ce bien votre produit ?</p>
+
+                                                <div className="pt-2 flex flex-col gap-2">
+                                                    <button
+                                                        onClick={() => handleConfirm(null, selectedId, selectedItem, scannedBarcode)}
+                                                        className="w-full py-3 px-4 bg-green-500/10 hover:bg-green-500/20 text-green-500 text-[10px] font-bold uppercase tracking-widest rounded-lg border border-green-500/20 transition-all font-mono"
+                                                    >
+                                                        CONFIRMER LE PRODUIT
+                                                    </button>
+                                                    <button
+                                                        onClick={() => setScannedBarcode(null)}
+                                                        className="text-[9px] text-zinc-600 hover:text-zinc-400 uppercase tracking-widest font-bold pt-2"
+                                                    >
+                                                        Re-scanner un autre article
+                                                    </button>
+                                                </div>
+                                            </section>
+                                        ) : (
+                                            <section className="bg-red-500/5 border border-red-500/20 rounded-xl p-6 text-center">
+                                                <div className="w-12 h-12 bg-red-500/10 rounded-full flex items-center justify-center mx-auto mb-4">
+                                                    <Info className="w-6 h-6 text-red-500" />
+                                                </div>
+                                                <h4 className="text-sm font-bold text-white uppercase tracking-tight mb-2">
+                                                    Êtes-vous sûr que ce n'est pas ce produit ?
+                                                </h4>
+
+                                                {selectedItem.code && (
+                                                    <a
+                                                        href={`https://fr.openfoodfacts.org/produit/${selectedItem.code}`}
+                                                        target="_blank"
+                                                        rel="noopener noreferrer"
+                                                        className="inline-flex items-center gap-2 text-[10px] text-zinc-400 hover:text-white transition-colors underline underline-offset-4 mb-6"
+                                                    >
+                                                        Vérifier sur Open Food Facts <ChevronRight className="w-3 h-3" />
+                                                    </a>
+                                                )}
+
+                                                <div className="space-y-3">
+                                                    <button
+                                                        onClick={(e) => startScanner(e)}
+                                                        className="w-full py-3 px-4 bg-red-500/10 hover:bg-red-500/20 text-red-500 text-[10px] font-bold uppercase tracking-widest rounded-lg border border-red-500/20 transition-all flex items-center justify-center gap-2"
+                                                    >
+                                                        <Camera className="w-3.5 h-3.5" />
+                                                        Ce n'est pas mon produit
+                                                    </button>
+                                                    <button
+                                                        onClick={(e) => handleConfirm(e, selectedId, selectedItem)}
+                                                        className="w-full py-3 px-4 bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white text-[10px] font-bold uppercase tracking-widest rounded-lg border border-white/10 transition-all"
+                                                    >
+                                                        C'était en fait mon produit
+                                                    </button>
+                                                </div>
+                                            </section>
+                                        )}
+                                    </div>
+                                ) : (
+                                    <>
+                                        <section>
+                                            <div className="flex items-center justify-between mb-2">
+                                                <label className="text-[10px] uppercase font-bold text-zinc-600 tracking-widest">Source de données</label>
+                                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase flex items-center gap-1 ${selectedItem.source === 'mapping'
+                                                    ? 'text-blue-500/80 bg-blue-500/5'
+                                                    : 'text-purple-500/80 bg-purple-500/5'
+                                                    }`}>
+                                                    {selectedItem.source === 'mapping' ? (
+                                                        <><Database className="w-2.5 h-2.5" /> Local DB</>
+                                                    ) : (
+                                                        <><Check className="w-2.5 h-2.5" /> Fuzzy Match</>
+                                                    )}
                                                 </span>
                                             </div>
-                                        </div>
-                                    </section>
-                                ) : selectedItem.code ? (
-                                    <div className="bg-white/[0.02] rounded-xl p-6 border border-white/5 text-center">
-                                        <div className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-3">
-                                            <Check className="w-5 h-5 text-zinc-500" />
-                                        </div>
-                                        <p className="text-xs text-zinc-400 font-bold uppercase">Aucun Plastique Détecté</p>
-                                        <p className="text-[10px] text-zinc-600 mt-1 uppercase">Emballage respectueux</p>
-                                    </div>
-                                ) : null}
+                                            <label className="text-[10px] uppercase font-bold text-zinc-600 tracking-widest mb-2 block">Correspondance Base de données</label>
+                                            <div className="bg-white/[0.02] rounded-xl p-4 border border-white/5">
+                                                <p className="text-xs text-zinc-400 leading-relaxed italic">
+                                                    "{selectedItem.db_name || 'Aucun résultat trouvé dans O.F.F.'}"
+                                                </p>
+                                            </div>
+                                        </section>
+
+                                        {selectedItem.plastic_info?.has_plastic ? (
+                                            <section className="space-y-4">
+                                                <label className="text-[10px] uppercase font-bold text-zinc-600 tracking-widest block">Composition Plastique</label>
+
+                                                <div className="space-y-3">
+                                                    {selectedItem.plastic_info.details.map((detail, idx) => (
+                                                        <div key={idx} className="bg-white/[0.02] rounded-xl p-4 border border-white/5 hover:bg-white/[0.04] transition-colors">
+                                                            <div className="flex items-center justify-between mb-2">
+                                                                <div className="flex items-center gap-2">
+                                                                    <Package className="w-3 h-3 text-zinc-600" />
+                                                                    <span className="text-[11px] font-bold text-zinc-400 uppercase">{detail.shape}</span>
+                                                                </div>
+                                                                {detail.weight && (
+                                                                    <div className="flex items-center gap-1.5 px-2 py-0.5 bg-orange-500/5 rounded">
+                                                                        <Scale className="w-2.5 h-2.5 text-orange-900/60" />
+                                                                        <span className="text-[9px] font-bold text-zinc-400">{detail.weight}g</span>
+                                                                    </div>
+                                                                )}
+                                                            </div>
+                                                            <p className="text-[10px] text-zinc-600 lowercase font-mono">{detail.material}</p>
+                                                        </div>
+                                                    ))}
+                                                </div>
+
+                                                <div className="mt-8 pt-6 border-t border-white/5">
+                                                    <div className="flex items-center justify-between">
+                                                        <span className="text-[10px] font-bold text-zinc-600 uppercase">Poids Total Plastique</span>
+                                                        <span className="text-xl font-black text-white tabular-nums">
+                                                            {selectedItem.plastic_info.total_plastic_weight?.toFixed(2) || '0.00'}
+                                                            <span className="text-xs ml-1 opacity-40">g</span>
+                                                        </span>
+                                                    </div>
+                                                </div>
+                                            </section>
+                                        ) : selectedItem.code ? (
+                                            <div className="bg-white/[0.02] rounded-xl p-6 border border-white/5 text-center">
+                                                <div className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-3">
+                                                    <Check className="w-5 h-5 text-zinc-500" />
+                                                </div>
+                                                <p className="text-xs text-zinc-400 font-bold uppercase">Aucun Plastique Détecté</p>
+                                                <p className="text-[10px] text-zinc-600 mt-1 uppercase">Emballage respectueux</p>
+                                            </div>
+                                        ) : null}
+                                    </>
+                                )}
                             </div>
                         </motion.div>
                     ) : (

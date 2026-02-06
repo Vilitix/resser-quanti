@@ -1,6 +1,5 @@
 
-- Make a table (dictionnary ) that maps the items name on receipt to the items name on the database (just the barcode) to avoid fuzzy matching on every item, store that table locally (push it no worry (in a csv file)).
-Before fuzzy searching it should search into the csv file if not already found it should fuzzy search. 
+- Make test on the new dicitonnary fix camera not working
 
 - If fuzzy treshold is below a certain value it should show the user on the frontend the item name and ask for confirmation (+ an image not mandatory). if not confirmed item it should ask the user to scan the barcode (use lib for barcode scanning) and update the csv file accordingly.
 
