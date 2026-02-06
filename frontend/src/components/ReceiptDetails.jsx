@@ -14,8 +14,9 @@ export default function ReceiptDetails({ data }) {
     if (!data) return null;
 
     const { chain, items } = data;
+    const selectedItem = selectedId !== null ? items[selectedId] : null;
 
-    const handleConfirm = async (e, index, item, manualBarcode = null) => {
+    const handleConfirm = async (e, index, item, manualBarcode = null, skipReset = false) => {
         if (e) e.stopPropagation();
         const barcodeToSave = manualBarcode || item.code;
         try {
@@ -23,7 +24,9 @@ export default function ReceiptDetails({ data }) {
             const response = await fetch(apiUrl, { method: 'POST' });
             if (response.ok) {
                 setConfirmedItems(prev => ({ ...prev, [index]: 'confirmed' }));
-                resetState();
+                if (!skipReset) {
+                    resetState();
+                }
             }
         } catch (err) {
             console.error("Failed to confirm mapping:", err);
@@ -47,6 +50,14 @@ export default function ReceiptDetails({ data }) {
         setScannedBarcode(barcode);
         setIsScanning(false);
     };
+
+    const onBarcodeScanned = React.useCallback((barcode) => {
+        setScannedBarcode(barcode);
+        setIsScanning(false);
+        // Immediately confirm the scanned product for this item
+        // Pass skipReset=true so we can show the Success UI
+        handleConfirm(null, selectedId, selectedItem, barcode, true);
+    }, [selectedId, selectedItem]); // Dependencies
 
     const resetState = () => {
         setRejectedItemIndex(null);
@@ -75,8 +86,6 @@ export default function ReceiptDetails({ data }) {
         hidden: { opacity: 0, x: -20 },
         show: { opacity: 1, x: 0 }
     };
-
-    const selectedItem = selectedId !== null ? items[selectedId] : null;
 
     return (
         <motion.div
@@ -231,41 +240,29 @@ export default function ReceiptDetails({ data }) {
                                     <div className="space-y-6 animate-in fade-in slide-in-from-right-4 duration-300">
                                         {isScanning ? (
                                             <BarcodeScanner
-                                                onScan={handleScan}
+                                                onScan={onBarcodeScanned}
                                                 onClose={() => setIsScanning(false)}
                                             />
                                         ) : scannedBarcode ? (
-                                            <section className="bg-blue-500/5 border border-blue-500/20 rounded-xl p-6 text-center space-y-4">
-                                                <div className="w-12 h-12 bg-blue-500/10 rounded-full flex items-center justify-center mx-auto">
-                                                    <Check className="w-6 h-6 text-blue-500" />
+                                            <section className="bg-green-500/10 border border-green-500/20 rounded-xl p-6 text-center space-y-4 animate-in zoom-in-95 duration-300">
+                                                <div className="w-12 h-12 bg-green-500/20 rounded-full flex items-center justify-center mx-auto">
+                                                    <Check className="w-6 h-6 text-green-500" />
                                                 </div>
-                                                <h4 className="text-xs font-bold text-white uppercase tracking-tight">Code Identifié : {scannedBarcode}</h4>
+                                                <h4 className="text-sm font-bold text-white uppercase tracking-tight">Succès !</h4>
+                                                <p className="text-zinc-400 text-xs">Code enregistré : <span className="font-mono text-green-400">{scannedBarcode}</span></p>
 
-                                                <a
-                                                    href={`https://fr.openfoodfacts.org/produit/${scannedBarcode}`}
-                                                    target="_blank"
-                                                    rel="noopener noreferrer"
-                                                    className="inline-flex items-center gap-2 text-[10px] text-zinc-400 hover:text-white transition-colors underline underline-offset-4"
+                                                <p className="text-[10px] text-zinc-500">
+                                                    Le produit a été mis à jour dans la liste.
+                                                </p>
+
+                                                <button
+                                                    onClick={() => {
+                                                        resetState();
+                                                    }}
+                                                    className="w-full py-3 px-4 bg-zinc-800 hover:bg-zinc-700 text-zinc-300 text-[10px] font-bold uppercase tracking-widest rounded-lg transition-all mt-4"
                                                 >
-                                                    Vérifier sur Open Food Facts <ChevronRight className="w-3 h-3" />
-                                                </a>
-
-                                                <p className="text-[10px] text-zinc-500 italic">Est-ce bien votre produit ?</p>
-
-                                                <div className="pt-2 flex flex-col gap-2">
-                                                    <button
-                                                        onClick={() => handleConfirm(null, selectedId, selectedItem, scannedBarcode)}
-                                                        className="w-full py-3 px-4 bg-green-500/10 hover:bg-green-500/20 text-green-500 text-[10px] font-bold uppercase tracking-widest rounded-lg border border-green-500/20 transition-all font-mono"
-                                                    >
-                                                        CONFIRMER LE PRODUIT
-                                                    </button>
-                                                    <button
-                                                        onClick={() => setScannedBarcode(null)}
-                                                        className="text-[9px] text-zinc-600 hover:text-zinc-400 uppercase tracking-widest font-bold pt-2"
-                                                    >
-                                                        Re-scanner un autre article
-                                                    </button>
-                                                </div>
+                                                    Fermer
+                                                </button>
                                             </section>
                                         ) : (
                                             <section className="bg-red-500/5 border border-red-500/20 rounded-xl p-6 text-center">

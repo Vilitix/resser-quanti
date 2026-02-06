@@ -1,7 +1,8 @@
+import { useState, useEffect, useRef } from 'react';
 import { Html5Qrcode, Html5QrcodeSupportedFormats } from 'html5-qrcode';
 import { Camera, X, CheckCircle2, AlertCircle, ScanLine } from 'lucide-react';
 
-export default function BarcodeScanner({ onScan, onClose }) {
+export default function BarcodeScanner({ onScan, onClose, showLogs = false }) {
     const [cameras, setCameras] = useState([]);
     const [selectedCameraId, setSelectedCameraId] = useState(null);
     const [loading, setLoading] = useState(true);
@@ -9,24 +10,40 @@ export default function BarcodeScanner({ onScan, onClose }) {
     const scannerRef = useRef(null); // This ref is for the DOM element where the scanner renders
     const html5QrCodeRef = useRef(null); // This ref is for the Html5Qrcode instance
 
+    const [logs, setLogs] = useState([]);
+
+    const addLog = (msg, type = 'info') => {
+        const time = new Date().toLocaleTimeString().split(' ')[0];
+        console.log(`[${type.toUpperCase()}] ${msg}`);
+        setLogs(prev => [...prev.slice(-19), { time, msg, type }]);
+    };
+
     // Fetch cameras on mount
     useEffect(() => {
         let mounted = true;
+        addLog("Initializing camera search...", 'info');
 
         Html5Qrcode.getCameras().then(devices => {
             if (!mounted) return;
             if (devices && devices.length) {
+                addLog(`Found ${devices.length} cameras.`, 'success');
                 setCameras(devices);
                 // Prefer back camera if available
                 const backCamera = devices.find(d => d.label.toLowerCase().includes('back') || d.label.toLowerCase().includes('environment'));
-                setSelectedCameraId(backCamera ? backCamera.id : devices[0].id);
+                const selectedId = backCamera ? backCamera.id : devices[0].id;
+                addLog(`Selected camera: ${devices.find(d => d.id === selectedId)?.label || selectedId}`, 'info');
+                setSelectedCameraId(selectedId);
             } else {
-                setError("Aucune caméra détectée.");
-                setLoading(false); // Set loading to false even if no cameras
+                const err = "Aucune caméra détectée.";
+                addLog(err, 'error');
+                setError(err);
+                setLoading(false);
             }
         }).catch(err => {
             if (!mounted) return;
-            console.error("Camera permission error:", err);
+            const errMsg = "Camera permission error: " + err;
+            addLog(errMsg, 'error');
+            console.error(errMsg);
             setError("Accès caméra refusé. Vérifiez vos permissions.");
             setLoading(false);
         });
@@ -37,17 +54,18 @@ export default function BarcodeScanner({ onScan, onClose }) {
     // Manage Scanner Instance
     useEffect(() => {
         if (!selectedCameraId) {
-            console.log("No camera selected, skipping scanner initialization.");
             return;
         }
 
-        const divId = "reader-custom"; // The ID of the div element where the scanner will render
+        const divId = "reader-custom";
         const html5QrCode = new Html5Qrcode(divId);
-        html5QrCodeRef.current = html5QrCode; // Store the instance in the ref
+        html5QrCodeRef.current = html5QrCode;
+        // Keep track of stopping state to avoid double-stop errors
+        html5QrCodeRef.current.isStopping = false;
 
         const config = {
-            fps: 10, // Adjusted FPS as per new code
-            qrbox: { width: 250, height: 250 },
+            fps: 10,
+            // qrbox: { width: 250, height: 250 }, // Removed to allow full frame scanning
             aspectRatio: 1.0,
             formatsToSupport: [
                 Html5QrcodeSupportedFormats.EAN_13,
@@ -60,25 +78,29 @@ export default function BarcodeScanner({ onScan, onClose }) {
         };
 
         const startScanner = async () => {
-            console.log("Attempting to start scanner with camera:", selectedCameraId);
+            addLog(`Starting scanner with camera ID: ${selectedCameraId.slice(0, 8)}...`, 'info');
             try {
                 await html5QrCode.start(
                     selectedCameraId,
                     config,
                     (decodedText) => {
-                        console.log("Scan success:", decodedText);
+                        addLog(`SCAN SUCCESS: ${decodedText}`, 'success');
                         onScan(decodedText);
-                        // Optional: Pause instead of stop to keep video feed?
-                        // User wants to scan, usually we stop after one.
-                        html5QrCode.stop().catch(console.error);
+
+                        // We do NOT stop here explicitly because the parent component
+                        // will likely unmount this component (setIsScanning(false)),
+                        // which triggers the useEffect cleanup where stop() is called.
+                        // Calling it here AND in cleanup causes a race condition/crash.
                     },
                     (errorMessage) => {
-                        // ignore parse errors
+                        // Very verbose if we log every frame failure
+                        // addLog("Scanning...", 'debug'); 
                     }
                 );
-                console.log("Scanner started successfully");
+                addLog("Scanner started successfully.", 'success');
                 setLoading(false);
             } catch (err) {
+                addLog(`Start error: ${err}`, 'error');
                 console.error("Error starting scanner:", err);
                 setError("Impossible de démarrer la caméra. " + (err.message || ""));
                 setLoading(false);
@@ -88,18 +110,23 @@ export default function BarcodeScanner({ onScan, onClose }) {
         startScanner();
 
         return () => {
-            console.log("Unmounting/Cleaning scanner instance.");
-            if (html5QrCodeRef.current && html5QrCodeRef.current.isScanning) {
-                html5QrCodeRef.current.stop().then(() => {
-                    console.log("Scanner stopped.");
+            addLog("Cleanup: Stopping scanner.", 'info');
+            if (html5QrCodeRef.current) {
+                if (html5QrCodeRef.current.isScanning && !html5QrCodeRef.current.isStopping) {
+                    html5QrCodeRef.current.isStopping = true;
+                    html5QrCodeRef.current.stop().then(() => {
+                        html5QrCodeRef.current.clear().catch(console.warn);
+                    }).catch(console.error);
+                } else {
                     html5QrCodeRef.current.clear().catch(console.warn);
-                }).catch(console.error);
-            } else if (html5QrCodeRef.current) {
-                html5QrCodeRef.current.clear().catch(console.warn);
+                }
             }
-            html5QrCodeRef.current = null; // Clear the ref
+            html5QrCodeRef.current = null;
         };
-    }, [selectedCameraId, onScan]);
+        // Removed onScan from dependencies to prevent re-initialization on every scan if the handler is not memoized
+        // selectedCameraId is the only thing that should trigger a full restart
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [selectedCameraId]);
 
     if (error) {
         return (
@@ -176,6 +203,22 @@ export default function BarcodeScanner({ onScan, onClose }) {
             <p className="text-[9px] text-zinc-600 text-center uppercase tracking-tighter">
                 Cadrez le code-barres pour scanner
             </p>
+
+            {/* Debug Logs Area */}
+            {showLogs && (
+                <div className="mt-4 p-2 bg-black/80 rounded border border-zinc-800 h-32 overflow-y-auto text-[10px] font-mono text-zinc-500">
+                    <div className="text-zinc-300 font-bold mb-1 border-b border-zinc-700 pb-1">ADVANCED DEBUG LOGS</div>
+                    {logs.map((log, i) => (
+                        <div key={i} className="whitespace-nowrap">
+                            <span className="text-zinc-600 mr-2">{log.time}</span>
+                            <span className={log.type === 'error' ? 'text-red-400' : log.type === 'success' ? 'text-green-400' : 'text-zinc-400'}>
+                                {log.msg}
+                            </span>
+                        </div>
+                    ))}
+                    <div ref={(el) => el && el.scrollIntoView()} />
+                </div>
+            )}
         </div>
     );
 }
