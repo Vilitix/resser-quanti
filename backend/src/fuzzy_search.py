@@ -17,8 +17,8 @@ def normalize_str(s):
 def fuzzy_find_product(query_str, limit=5):
     """
     Performs a fuzzy search in the OFF products collection.
-    Prioritizes matches in _keywords, then product_name_fr and generic_name_fr.
-    Handles accent normalization for OCR compatibility.
+    Features: Tiered candidate fetching, brand prioritization, length penalty, 
+    and smart word matching (singular/plural, concatenated words).
     """
 
     try:
@@ -26,8 +26,6 @@ def fuzzy_find_product(query_str, limit=5):
         client = pymongo.MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
         db = client["off"]
         collection = db["products"]
-        # Verify connection
-        client.admin.command('ping')
     except Exception as e:
         print(f"Error connecting to MongoDB: {e}")
         return []
@@ -38,123 +36,150 @@ def fuzzy_find_product(query_str, limit=5):
         return []
     
     query_norm = normalize_str(query_str)
-    query_words = query_norm.split()
+    # Filter out short words (<= 3 chars) to avoid noise from abbreviations
+    query_words = [w for w in query_norm.split() if len(w) > 3]
+    if not query_words:
+        # Fallback to shorter words if only short words are provided
+        query_words = [w for w in query_norm.split() if len(w) > 1]
+    if not query_words:
+        query_words = query_norm.split()
 
-    # use $or (from mongodb) for candidates but we will sort them by match count in Python.
-    word_filters = []
-    for w in query_words:
-        word_norm = normalize_str(w)
-        word_filters.append({
-            "$or": [
-                {"_keywords": word_norm},
-                {"_keywords": {"$regex": f"^{re.escape(word_norm)}", "$options": "i"}},
-                {"product_name_fr": {"$regex": re.escape(word_norm), "$options": "i"}},
-                {"product_name": {"$regex": re.escape(word_norm), "$options": "i"}},
-                {"generic_name_fr": {"$regex": re.escape(word_norm), "$options": "i"}},
-                {"brands": {"$regex": re.escape(word_norm), "$options": "i"}},
-                {"brands_tags": {"$in": [f"en:{word_norm}", f"fr:{word_norm}", f"xx:{word_norm}", word_norm]}}
-            ]
-        })
+    # Tiered search for candidates
+    # We want to find documents matching as many words as possible first.
+    candidates = []
+    seen_ids = set()
 
-    # Find candidates that match AT LEAST ONE word
-    if not word_filters:
-        return []
-    #find products matching ALL words
-    search_filter = {"$and": word_filters}
-    candidates = list(collection.find(search_filter).limit(100))
-    
-    # If few results, try to find products matching N-1 words, then N-2, etc.
-    # For simplicity, we fallback to a broad $or and let the Python ranking handle it
-    if len(candidates) < 20:
-        broader_filter = {"$or": [f["$or"] for f in word_filters for f in [f]]} # Flattening nested $ors
-        # Actually more efficient:
-        flat_or = []
-        for wf in word_filters:
-            flat_or.extend(wf["$or"])
-        
-        # We take more candidates when we use OR to ensure we don't miss the right one
-        additional_candidates = list(collection.find({"$or": flat_or}).limit(500))
-        
-        # Deduplicate candidates by _id
-        existing_ids = {c["_id"] for c in candidates}
-        for c in additional_candidates:
-            if c["_id"] not in existing_ids:
-                candidates.append(c)
-                existing_ids.add(c["_id"])
-
+    def add_candidates(filter_query, limit_count):
+        if len(candidates) >= limit_count:
+            return 0
+        new_docs = list(collection.find(filter_query).limit(limit_count - len(candidates)))
+        added = 0
+        for d in new_docs:
+            if d["_id"] not in seen_ids:
+                candidates.append(d)
+                seen_ids.add(d["_id"])
+                added += 1
+        return added
+    print (query_words)
+    # Tier 1: Match ALL query words in _keywords (Highest precision)
+    add_candidates({"_keywords": {"$all": query_words}}, 100)
+    print(f"Tier 1: {len(candidates)} candidates")
+    # Tier 2: Match at least 2 words if possible
+    if len(candidates) < 50 and len(query_words) >= 2:
+        for i in range(len(query_words)):
+            for j in range(i + 1, len(query_words)):
+                add_candidates({"_keywords": {"$all": [query_words[i], query_words[j]]}}, 100)
+    print(f"Tier 2: {len(candidates)} candidates")
+    # Tier 3: Match any single word in multiple fields (Broadest)
+    if len(candidates) < 100:
+        word_filters = []
+        for w in query_words:
+            variants = [w]
+            if w.endswith('s') and len(w) > 3: variants.append(w[:-1])
+            elif not w.endswith('s') and len(w) > 3: variants.append(w + 's')
+            
+            for v in variants:
+                word_filters.append({"_keywords": v})
+                word_filters.append({"brands": {"$regex": re.escape(v), "$options": "i"}})
+                word_filters.append({"product_name_fr": {"$regex": re.escape(v), "$options": "i"}})
+            
+        add_candidates({"$or": word_filters}, 400)
+    print(f"Tier 3: {len(candidates)} candidates")
     # Ranking
     results = []
     for doc in candidates:
         name_fr = doc.get("product_name_fr") or ""
         name_en = doc.get("product_name") or ""
-        generic_fr = doc.get("generic_name_fr") or ""
+        brand = doc.get("brands") or ""
         
-        # Normalize DB values for comparison
-        name_norm = normalize_str(name_fr if name_fr else name_en)
-        generic_norm = normalize_str(generic_fr)
+        # Combine brand and name into a single "identity" string for holistic matching
+        # This is key for matching "SUZIWAN SAUCE SOJA" to "Suzi Wan" + "Sauce soja"
+        fullname = f"{brand} {name_fr if name_fr else name_en}".strip()
+        fullname_norm = normalize_str(fullname)
         
-        keywords = doc.get("_keywords", []) # Keywords are usually already lowercased and often unaccented
-        brand_tags = [normalize_str(bt) for bt in doc.get("brands_tags", [])]
-        brand = doc.get("brands", "Unknown")
-        brand_norm = normalize_str(brand)
+        # 1. Holistic similarity (Primary score)
+        # SequenceMatcher handles things like missing spaces or slightly different orders
+        sim_score = SequenceMatcher(None, query_norm, fullname_norm).ratio()
         
-        code = doc.get("code", "")
-    
-        # Score 1: Keyword density matching
-        kw_matches = sum(1 for word in query_words if word in keywords)
-        kw_score = kw_matches / len(query_words) if query_words else 0
+        # 2. Word presence bonus
+        # Even if similarity is low, we want to know if specific keywords are there
+        words_hit = sum(1 for w in query_words if w in fullname_norm or any(w in kw for kw in doc.get("_keywords", [])))
+        coverage = words_hit / len(query_words) if query_words else 0
         
-        # Word-start match in keywords is very strong for truncated OCR names
-        kw_start_matches = sum(1 for qw in query_words if any(kw.startswith(qw) for kw in keywords))
-        kw_start_score = kw_start_matches / len(query_words) if query_words else 0
+        # 3. Exact containment bonus
+        # If the query is entirely within the name or vice versa (e.g. "SUCRE" in "AUCHAN SUCRE BLANC")
+        contains_bonus = 0.2 if query_norm in fullname_norm or fullname_norm in query_norm else 0
+        
+        # 4. Length Penalty
+        # Still useful but we make it milder as holistic sim is our main focus
+        len_ratio = min(len(query_norm), len(fullname_norm)) / max(len(query_norm), len(fullname_norm))
+        penalty = 1.0 - (0.25 * (1.0 - len_ratio) * (1.1 - coverage))
 
-        # Score 2: Product Name & Generic Name similarity (Normalized)
-        name_sim = SequenceMatcher(None, query_norm, name_norm).ratio()
-        gen_sim = SequenceMatcher(None, query_norm, generic_norm).ratio() if generic_norm else 0
-        combined_name_sim = max(name_sim, gen_sim)
-
-        # Score 3: Brand similarity (including tags)
-        bt_matches = sum(1 for word in query_words if any(word in bt for bt in brand_tags))
-        bt_score = bt_matches / len(query_words) if query_words else 0
-        brand_sim = SequenceMatcher(None, query_norm, brand_norm).ratio() if brand else 0
-        combined_brand_score = max(bt_score, brand_sim)
-
-        # Combine scores with weights
-        # Prioritize keywords and brand matches
-        final_score = (kw_start_score * 0.35) + (kw_score * 0.15) + (combined_name_sim * 0.3) + (combined_brand_score * 0.2)
+        # Final weighted score
+        # Holistic similarity is now the dominant factor (75%)
+        final_score = (
+            (sim_score * 0.75) + 
+            (coverage * 0.15) + 
+            (contains_bonus * 0.1)
+        ) * penalty
 
         results.append({
-            "code": code,
+            "code": doc.get("code", ""),
             "product_name_fr": name_fr,
             "product_name": name_en,
-            "generic_name_fr": generic_fr,
+            "generic_name_fr": doc.get("generic_name_fr", ""),
             "brands": brand,
-            "score": round(final_score, 3),
+            "score": round(min(1.0, final_score), 3),
             "match_details": {
-                "kw_score": kw_score,
-                "name_sim": combined_name_sim,
-                "brand_score": combined_brand_score
+                "sim": round(sim_score, 2),
+                "cov": round(coverage, 2),
+                "penalty": round(penalty, 2)
             }
         })
 
-    # Sort by total score descending
+    # Sort and filter
     results.sort(key=lambda x: x["score"], reverse=True)
-    
     return results[:limit]
 
 if __name__ == "__main__":
-    if len(sys.argv) < 2:
-        print("Usage: python fuzzy_search.py <search_string>")
-        sys.exit(1)
-    
     search_query = " ".join(sys.argv[1:])
-    print(f"Searching for: '{search_query}'...")
     
-    matches = fuzzy_find_product(search_query)
-    
-    if not matches:
-        print("No matches found.")
+    if search_query:
+        print(f"\n--- Searching for: '{search_query}' ---")
+        matches = fuzzy_find_product(search_query)
+        for i, m in enumerate(matches):
+            print(f"{i+1}. [{m['score']}] {m['product_name_fr'] or m['product_name']} ({m['brands'] or 'N/A'})")
+            print(f"   Details: {m['match_details']}")
     else:
-        print(f"\nTop {len(matches)} matches:")
-        for idx, m in enumerate(matches, 1):
-            print(f"{idx}. [{m['score']}] {m['product_name_fr'] or m['product_name']} ({m['brands']}) - Code: {m['code']}")
+        test_queries = [
+    "AUCHAN SUCRE BLANC",
+    "VERGERS ASTERIX PO",
+    "QUAKER CRUESLI CHO",
+    "SUZIWAN SAUCE SOJA",
+    "BARILLA SAUCE PEST",
+    "BARILLA COQUILLETT",
+    "OIGNON 1KG GAMME +",
+    "PDT FRITE PUREE PO",
+    "TOMATE RONDE EN GR",
+    "FOURNEE DOREE BRIO",
+    "BANANE ANTILLES 5",
+    "AUCHAN WRAPS X6 370G",
+    "NATURE VALLEY BARR",
+    "LONGUE CONSERVATIO",
+    "BANANE ANTILLES 3",
+    "BLANC DE POIREAU 5",
+    "FLEURY JB SUP CSN",
+    "FINDUS EPINARDS BR",
+    "FILET TRANCHE POUL",
+    "FLEURY JB SUP CSN",
+    "KLEENEX NOUV FAMIL",
+    "BOITE DE MOUCHOIR"
+  ]
+        print(f"Running batch tests on {len(test_queries)} items...")
+        for x in test_queries:
+            matches = fuzzy_find_product(x, limit=1)
+            if matches:
+                m = matches[0]
+                print(f"Query: '{x:20}' => Match: [{m['score']}] {m['product_name_fr'] or m['product_name']} ({m['brands'] or 'N/A'})")
+            else:
+                print(f"Query: '{x:20}' => No match found")
