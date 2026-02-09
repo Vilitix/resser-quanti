@@ -52,7 +52,34 @@ conda activate pidr
 
 Using `environment.yaml` ensures a reproducible environment with all exact versions of dependencies.
 
-### 2. Download the Model
+### 2. Database Setup (MongoDB)
+
+To run the fuzzy search logic, you need a local MongoDB instance populated with the Open Food Facts (OFF) data.
+
+#### A. Install MongoDB
+1. **MongoDB Server**: Follow the [official installation guide](https://www.mongodb.com/docs/manual/installation/) for your OS.
+2. **MongoDB Database Tools**: You specifically need `mongoimport`, which is part of the [Database Tools package](https://www.mongodb.com/docs/database-tools/installation/installation/).
+
+#### B. Import Data (`off_slim.gz`)
+If you have the `off_slim.gz` dump, import it into the `off.products` collection:
+
+```bash
+# Decompress and import
+gunzip -c off_slim.gz | mongoimport --db off --collection products --drop
+```
+
+#### C. Create Mandatory Indexes
+For high-performance fuzzy searching, you **must** create indexes on the keywords and brand fields:
+
+```bash
+mongosh off --eval '
+  db.products.createIndex({ "_keywords": 1 });
+  db.products.createIndex({ "brands": 1 });
+  db.products.createIndex({ "product_name_fr": 1 });
+'
+```
+
+### 3. Download the Model
 Download the `LightOnOCR-2-1B` model from Hugging Face. You can use the `huggingface-cli`:
 
 ```bash
@@ -62,7 +89,7 @@ huggingface-cli download lightonai/LightOnOCR-2-1B --local-dir /path/to/models/L
 
 *Note: Update the `OCR_MODEL_PATH` env var or `ocr.py` to point to your local model directory.*
 
-### 3. Start the Backend API
+### 4. Start the Backend API
 The backend is powered by FastAPI and handles file uploads and OCR processing.
 
 ```bash
@@ -74,7 +101,7 @@ python backend/src/server.py
 ```
 The API will be available at `http://localhost:8000`.
 
-### 4. Start the Frontend
+### 5. Start the Frontend
 The frontend is built with React, Vite, and Tailwind CSS.
 
 ```bash
