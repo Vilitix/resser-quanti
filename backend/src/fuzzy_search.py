@@ -35,14 +35,17 @@ def fuzzy_find_product(query_str, limit=5):
     if not query_str:
         return []
     
-    query_norm = normalize_str(query_str)
-    # Filter out short words (<= 3 chars) to avoid noise from abbreviations
-    query_words = [w for w in query_norm.split() if len(w) > 3]
+    full_query_norm = normalize_str(query_str)
+    
+    # Filter out short words (<= 3 chars) for search/coverage to avoid noise
+    query_words = [w for w in full_query_norm.split() if len(w) > 3]
     if not query_words:
-        # Fallback to shorter words if only short words are provided
-        query_words = [w for w in query_norm.split() if len(w) > 1]
+        query_words = [w for w in full_query_norm.split() if len(w) > 1]
     if not query_words:
-        query_words = query_norm.split()
+        query_words = full_query_norm.split()
+        
+    # query_norm is now the "cleaned" version used for search and most scoring
+    query_norm = " ".join(query_words)
 
     # Tiered search for candidates
     # We want to find documents matching as many words as possible first.
@@ -60,7 +63,6 @@ def fuzzy_find_product(query_str, limit=5):
                 seen_ids.add(d["_id"])
                 added += 1
         return added
-    print (query_words)
     # Tier 1: Match ALL query words in _keywords (Highest precision)
     add_candidates({"_keywords": {"$all": query_words}}, 100)
     print(f"Tier 1: {len(candidates)} candidates")
@@ -70,6 +72,7 @@ def fuzzy_find_product(query_str, limit=5):
             for j in range(i + 1, len(query_words)):
                 add_candidates({"_keywords": {"$all": [query_words[i], query_words[j]]}}, 100)
     print(f"Tier 2: {len(candidates)} candidates")
+    
     # Tier 3: Match any single word in multiple fields (Broadest)
     if len(candidates) < 100:
         word_filters = []
@@ -99,11 +102,21 @@ def fuzzy_find_product(query_str, limit=5):
         
         # 1. Holistic similarity (Primary score)
         # SequenceMatcher handles things like missing spaces or slightly different orders
-        sim_score = SequenceMatcher(None, query_norm, fullname_norm).ratio()
+        # We use full_query_norm here to include the short words (len <= 3) for better holistic matching
+        sim_score = SequenceMatcher(None, full_query_norm, fullname_norm).ratio()
         
         # 2. Word presence bonus
-        # Even if similarity is low, we want to know if specific keywords are there
-        words_hit = sum(1 for w in query_words if w in fullname_norm or any(w in kw for kw in doc.get("_keywords", [])))
+        # We check each word and its singular/plural variant to be more flexible
+        words_hit = 0
+        keywords = doc.get("_keywords", [])
+        for w in query_words:
+            variants = [w]
+            if w.endswith('s') and len(w) > 3: variants.append(w[:-1])
+            elif not w.endswith('s') and len(w) > 3: variants.append(w + 's')
+            
+            if any(v in fullname_norm or v in keywords for v in variants):
+                words_hit += 1
+                
         coverage = words_hit / len(query_words) if query_words else 0
         
         # 3. Exact containment bonus
@@ -114,7 +127,6 @@ def fuzzy_find_product(query_str, limit=5):
         # Still useful but we make it milder as holistic sim is our main focus
         len_ratio = min(len(query_norm), len(fullname_norm)) / max(len(query_norm), len(fullname_norm))
         penalty = 1.0 - (0.25 * (1.0 - len_ratio) * (1.1 - coverage))
-
         # Final weighted score
         # Holistic similarity is now the dominant factor (75%)
         final_score = (
