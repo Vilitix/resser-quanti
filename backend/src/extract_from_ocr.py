@@ -111,7 +111,50 @@ def extract_items(ocr_content: str):
                     # Line with no price - could be a product name (Leclerc style)
                     if is_valid_product_name(clean_line):
                         pending_item_name = clean_line
-    
+
+    # 3. Fallback / Universal Extraction strategy (e.g. for Tesseract output)
+    # If explicit sections were not found or yielded very few items, scan everything.
+    if len(raw_items) < 2:
+        lines = ocr_content.split('\n')
+        pending_item_name = None
+        
+        for line in lines:
+            clean_line = line.strip()
+            if not clean_line:
+                continue
+            
+            # Stop markers
+            lower_line = clean_line.lower()
+            if any(marker in lower_line for marker in ["total", "montant", "payer", "carte bancaire"]):
+                 # If we found at least some items, stop at footer. 
+                 # If we have 0 items, keep going just in case.
+                 if len(raw_items) > 0:
+                     pending_item_name = None
+                     continue
+
+            # Look for price at end of line
+            price_match = re.search(r'(-?\d+[.,]\d{2})(?:[ ]?[€eE])?$', clean_line)
+            
+            if price_match:
+                price = price_match.group(1)
+                # Name is everything before the price
+                potential_name = clean_line[:price_match.start()].strip()
+                
+                # Cleanup typical OCR noise in names
+                potential_name = re.sub(r'^[*\->\.]+', '', potential_name).strip()
+                
+                if is_valid_product_name(potential_name):
+                    raw_items.append((potential_name, price))
+                    pending_item_name = None
+                elif pending_item_name:
+                     # Maybe the price is on a new line and name was on previous line
+                     raw_items.append((pending_item_name, price))
+                     pending_item_name = None
+            else:
+                # Store line as potential name for next iteration
+                if is_valid_product_name(clean_line):
+                    pending_item_name = clean_line
+
     # Final cleanup and fuzzy deduplication
     final_names = []
     
