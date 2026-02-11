@@ -1,6 +1,6 @@
 - add field we can sort like certain categories (fruit, legumes, etc) to speed up fuzzy matching. Can bring smart other ideas.
 
-- Fallback if using cpu instead of gpu (200s per image) use a classic ocr model (tesseract for instance (normal if not working on everything))
+- Fallback done, need a way to scrap the solution (which is given differently than the previous model)
 
 - Improve scrapping (extract_from_ocr.py) is unclear and sometimes miss items (réduction for instance)
 

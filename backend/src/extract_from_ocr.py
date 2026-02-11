@@ -4,15 +4,25 @@ import re
 from difflib import SequenceMatcher
 
 
-def is_caps_lock(text):
+def is_valid_product_name(text):
     """
-    Checks if the text is primarily uppercase letters.
-    Requires at least 2 letters to avoid single-letter noise.
+    Checks if the text looks like a valid product name.
+    Allows ALL CAPS or Title Case, but filters out obvious noise.
     """
-    letters = re.sub(r'[^a-zA-Z]', '', text)
+    text = text.strip()
+    if len(text) < 3:
+        return False
+    
+    # Filter out lines that are mostly numbers/symbols
+    letters = re.sub(r'[^a-zA-Zà-üÀ-Ü]', '', text)
     if len(letters) < 2:
         return False
-    return letters.isupper()
+        
+    # Reject if it looks like a phone number or date
+    if re.search(r'\d{2}/\d{2}', text) or re.search(r'\d{2}\.\d{2}\.\d{4}', text):
+        return False
+
+    return True
 
 def extract_items(ocr_content: str):
     """
@@ -30,8 +40,8 @@ def extract_items(ocr_content: str):
                 continue        
             first_cell_text = cells[0].get_text(strip=True)
             
-            # Simple CAPS check for Auchan
-            if is_caps_lock(first_cell_text):
+            # Use improved validation instead of just CAPS
+            if is_valid_product_name(first_cell_text):
                 item_name = first_cell_text
                 item_name = re.sub(r'^\*', '', item_name)
                 item_name = re.sub(r'\.$', '', item_name)
@@ -72,8 +82,8 @@ def extract_items(ocr_content: str):
                 # Check for multiplier line: e.g. "3 X 1.42€ 4.26"
                 is_multiplier_line = re.search(r'\d+\s*[Xx]\s*\d+[.,]\d{2}', clean_line)
                 
-                # Check for price at end: e.g. "9.73"
-                price_match = re.search(r'(\d+[.,]\d{2})$', clean_line)
+                # Check for price at end: e.g. "9.73" or "-0.50"
+                price_match = re.search(r'(-?\d+[.,]\d{2})$', clean_line)
                 
                 if is_multiplier_line:
                     # If we had a pending name from the line above, it's definitely an item
@@ -90,7 +100,7 @@ def extract_items(ocr_content: str):
                     item_name = re.sub(r'[,. ]+$', '', item_name)
                     price = price_match.group(1)
                     
-                    if is_caps_lock(item_name):
+                    if is_valid_product_name(item_name):
                         raw_items.append((item_name, price))
                         pending_item_name = None
                     elif pending_item_name:
@@ -99,7 +109,7 @@ def extract_items(ocr_content: str):
                         pending_item_name = None
                 else:
                     # Line with no price - could be a product name (Leclerc style)
-                    if is_caps_lock(clean_line) and len(clean_line) > 3:
+                    if is_valid_product_name(clean_line):
                         pending_item_name = clean_line
     
     # Final cleanup and fuzzy deduplication

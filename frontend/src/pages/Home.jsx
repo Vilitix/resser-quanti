@@ -51,7 +51,7 @@ function Home() {
                     try {
                         const event = JSON.parse(line);
                         if (event.type === 'log') {
-                            setLogs(prev => [...prev, event.message]);
+                            setLogs(prev => [...prev, { message: event.message, timestamp: new Date() }]);
                         } else if (event.type === 'result') {
                             setData(event.data);
                         } else if (event.type === 'error') {
@@ -124,8 +124,15 @@ function Home() {
                                         initial={{ opacity: 0, x: -10 }}
                                         animate={{ opacity: 1, x: 0 }}
                                     >
-                                        <span className="text-zinc-600 mr-2">[{new Date().toLocaleTimeString()}]</span>
-                                        {log}
+                                        <span className="text-zinc-600 mr-2">
+                                            [{log.timestamp.toLocaleTimeString('fr-FR', { 
+                                                hour: '2-digit', 
+                                                minute: '2-digit', 
+                                                second: '2-digit',
+                                                fractionalSecondDigits: 3 
+                                            })}]
+                                        </span>
+                                        {log.message}
                                     </motion.div>
                                 ))}
                                 <div className="animate-pulse text-zinc-400">_</div>
