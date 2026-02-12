@@ -1,9 +1,7 @@
-FROM python:3.11-slim
+FROM python:3.12-slim
 WORKDIR /app
 
 # Install system dependencies
-# libgl1-mesa-glx and libglib2.0-0 are often needed for cv2/pillow/pdf tools
-# git is needed to install transformers from source
 RUN apt-get update && apt-get install -y \
     build-essential \
     libgl1 \
@@ -11,34 +9,45 @@ RUN apt-get update && apt-get install -y \
     git \
     tesseract-ocr-fra \
     libtesseract-dev \
+    curl \
     && rm -rf /var/lib/apt/lists/*
 
-# Copy the specific requirement file
+# Copy requirements
 COPY requirements.txt .
 
-# Install any needed packages specified in requirements.txt
-RUN pip install --no-cache-dir -r requirements.txt
+# Install dependencies including huggingface_hub for model downloads
+RUN pip install --no-cache-dir -r requirements.txt huggingface_hub
 
-# Download the OCR model during build
-# We use the huggingface hub to download and save it locally inside the image
-RUN python -c "from transformers import AutoModel, AutoProcessor; \
+# Install specific llama-cpp-python from JamePeng's release
+# Using the exact URL provided by the user (Python 3.12, CUDA 12.8)
+RUN pip install --no-cache-dir https://github.com/JamePeng/llama-cpp-python/releases/download/v0.3.24-cu128-Basic-linux-20260208/llama_cpp_python-0.3.24+cu128.basic-cp312-cp312-linux_x86_64.whl
+
+# Pre-download models to include them in the image
+# 1. OCR Model (LightOn)
+RUN python -c "from transformers import LightOnOcrForConditionalGeneration, LightOnOcrProcessor; \
     model_id = 'lightonai/LightOnOCR-2-1B'; \
     save_dir = '/models/LightOnOCR-2-1B'; \
-    from transformers import LightOnOcrForConditionalGeneration, LightOnOcrProcessor; \
-    print(f'Downloading {model_id} to {save_dir}...'); \
     LightOnOcrForConditionalGeneration.from_pretrained(model_id).save_pretrained(save_dir); \
-    LightOnOcrProcessor.from_pretrained(model_id).save_pretrained(save_dir); \
-    print('Download complete.')"
+    LightOnOcrProcessor.from_pretrained(model_id).save_pretrained(save_dir);"
 
-# Copy the rest of the application code
+# 2. LLM Model (Ministral)
+# Download specific GGUF file as requested using a python snippet to avoid PATH issues
+RUN python -c "from huggingface_hub import hf_hub_download; \
+    hf_hub_download(repo_id='unsloth/Ministral-3-8B-Instruct-2512-GGUF', \
+    filename='Ministral-3-8B-Instruct-2512-Q4_K_M.gguf', \
+    local_dir='/models/Ministral', \
+    local_dir_use_symlinks=False)"
+
+# Copy original application code
 COPY . .
 
 # Expose port 8000
 EXPOSE 8000
 
-# Define environment variables (can be overridden in docker-compose)
+# Environment variables
 ENV MONGO_URI="mongodb://mongo:27017/"
 ENV OCR_MODEL_PATH="/models/LightOnOCR-2-1B"
+ENV LLM_MODEL_PATH="/models/Ministral/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf"
 
 # Run the application
 CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]

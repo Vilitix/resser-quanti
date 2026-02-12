@@ -6,10 +6,12 @@ ABBREVIATIONS = {
     "P.D.T": "Pomme de Terre",
     "P DE T": "Pomme de Terre",
     "FR": "Frite",
+    "PEST.": "Pesto",
     "FRIT": "Frite",
     "PUR": "Purée",
-    "PO": "Pomme", # Ambiguous, but commoncontext
+    "PO": ["Pomme", "Potage"], # Ambiguous
     "CHO": "Chocolat",
+    "CHO.": "Chocolat",
     "CHOC": "Chocolat",
     "BARR": "Barre",
     "BAR": "Barre",
@@ -25,6 +27,7 @@ ABBREVIATIONS = {
     "YAO": "Yaourt",
     "YAR": "Yaourt",
     "JAM": "Jambon",
+    "JB": "Jambon",
     "SUP": "Supérieur",
     "BLC": "Blanc",
     "LARD": "Lardon",
@@ -37,6 +40,7 @@ ABBREVIATIONS = {
     "DENT": "Dentifrice",
     "BROS": "Brosse",
     "GEN": "Générique",
-    "BIO": "Biologique"
-    
+    "BIO": "Biologique",
+    "BR.": "Branche",
+    "FAMIL.": "Familial"
 }

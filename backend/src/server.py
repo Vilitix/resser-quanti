@@ -1,5 +1,6 @@
 from fastapi import FastAPI, UploadFile, File, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import StreamingResponse
 import shutil
 import os
 import tempfile
@@ -7,9 +8,10 @@ import json
 import time
 from typing import List
 
-# Import existing OCR modules
+# Import modules
 import ocr
-import extract_from_ocr
+import pipelinellm
+import extract_from_ocr # Fallback method
 import fuzzy_search
 import dbtoplastic
 import dictionnary_ticket
@@ -19,11 +21,16 @@ app = FastAPI(title="RESSER Quanti API")
 # Configure CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allow all origins for development
+    allow_origins=["*"],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Detect hardware to decide on LLM usage
+USE_LLM = ocr.device != "cpu"
+if not USE_LLM:
+    print("WARNING: No GPU detected. Falling back to Regex-based extraction (extract_from_ocr).")
 
 # Initialize mapping table
 mapping_table = dictionnary_ticket.load_from_csv()
@@ -38,8 +45,6 @@ async def confirm_mapping(item_name: str, chain: str, barcode: str):
     dictionnary_ticket.save_to_csv(mapping_table)
     return {"status": "success", "message": f"Mapping saved for {item_name}"}
 
-from fastapi.responses import StreamingResponse
-
 @app.post("/api/upload")
 async def upload_file(file: UploadFile = File(...)):
     """
@@ -49,14 +54,12 @@ async def upload_file(file: UploadFile = File(...)):
     if not file.filename:
         raise HTTPException(status_code=400, detail="No filename provided")
 
-    # Determine file extension
     valid_extensions = {".pdf", ".jpg", ".jpeg", ".png"}
     ext = os.path.splitext(file.filename)[1].lower()
     
     if ext not in valid_extensions:
         raise HTTPException(status_code=400, detail=f"Unsupported file type. Supported: {', '.join(valid_extensions)}")
 
-    # Save to temp file
     with tempfile.NamedTemporaryFile(delete=False, suffix=ext) as tmp_file:
         try:
             shutil.copyfileobj(file.file, tmp_file)
@@ -70,104 +73,103 @@ async def upload_file(file: UploadFile = File(...)):
         global mapping_table
         try:
             # 1. OCR Step
-            yield json.dumps({"type": "log", "message": "Analyse de l'image en cours..."}) + "\n"
-            
+            yield json.dumps({"type": "log", "message": "1/3 Analyse de l'image (OCR)..."}) + "\n"
             t0 = time.time()
             ocr_text = ocr.get_ocr_text(tmp_path)
-            t1 = time.time()
-            ocr_duration = t1 - t0
-            yield json.dumps({"type": "log", "message": f"Image analysée en {ocr_duration:.2f} sec."}) + "\n"
+            ocr_duration = time.time() - t0
+            yield json.dumps({"type": "log", "message": f"OCR terminé en {ocr_duration:.2f}s."}) + "\n"
 
             # 2. Extraction Step
-            yield json.dumps({"type": "log", "message": "Extraction des articles..."}) + "\n"
-            json_output_str = extract_from_ocr.extract_to_json(ocr_text)
+            t_extract_start = time.time()
+            if USE_LLM:
+                yield json.dumps({"type": "log", "message": "2/3 Extraction et normalisation (LLM - GPU)..."}) + "\n"
+                llm_result = pipelinellm.extract_info_from_ticket(ocr_text)
+                extracted_items = llm_result.get("items", [])
+                chain = llm_result.get("chain", "unknown")
+            else:
+                yield json.dumps({"type": "log", "message": "2/3 Extraction et normalisation (Regex - CPU Fallback)..."}) + "\n"
+                # Old method returns a JSON with "chain" and "items" (list of strings)
+                old_result_str = extract_from_ocr.extract_to_json(ocr_text)
+                old_result = json.loads(old_result_str)
+                chain = old_result.get("chain", "unknown")
+                raw_items = old_result.get("items", [])
+                
+                # Convert simple strings to the object format expected by enrichment
+                extracted_items = []
+                for item_name in raw_items:
+                    extracted_items.append({
+                        "raw_line": item_name,
+                        "normalized_name": item_name,
+                        "brand": None,
+                        "quantity": 1,
+                        "unit_price": 0.00
+                    })
             
-            result_data = json.loads(json_output_str)
-            items = result_data.get("items", [])
-            chain = result_data.get("chain", "unknown")
-            
-            yield json.dumps({"type": "log", "message": f"{len(items)} articles trouvés ({chain}). Début de l'enrichissement..."}) + "\n"
+            extract_duration = time.time() - t_extract_start
+            yield json.dumps({"type": "log", "message": f"Extraction terminée en {extract_duration:.2f}s. {len(extracted_items)} articles identifiés."}) + "\n"
 
             # 3. Enrichment Step (Mapping Table + Fuzzy + Plastic)
+            yield json.dumps({"type": "log", "message": "3/3 Recherche des informations produits..."}) + "\n"
             enriched_items = []
             
-            for index, item_name in enumerate(items):
-                t_item_start = time.time()
-                yield json.dumps({"type": "log", "message": f"Traitement de : {item_name}..."}) + "\n"
-                
-                enrichment = {
-                    "ocr_name": item_name,
-                    "db_name": None,
-                    "code": None,
-                    "plastic_info": None,
-                    "source": "fuzzy" # Default source
-                }
-                
-                # --- Search Phase ---
-                t_search_start = time.time()
+            for index, item in enumerate(extracted_items):
+                raw_name = item.get("raw_line")
+                norm_name = item.get("normalized_name")
                 
                 # Check Mapping Table first
-                barcode = dictionnary_ticket.is_in_table(mapping_table, item_name, chain)
+                barcode = dictionnary_ticket.is_in_table(mapping_table, norm_name, chain)
+                if not barcode and raw_name != norm_name:
+                    barcode = dictionnary_ticket.is_in_table(mapping_table, raw_name, chain)
                 
-                if barcode:
-                    t_search_end = time.time()
-                    enrichment["code"] = barcode
-                    enrichment["source"] = "mapping"
-                    search_info = f"CSV ({t_search_end - t_search_start:.4f}s)"
-                else:
+                enrichment = {
+                    "raw_line": raw_name,
+                    "ocr_name": norm_name,
+                    "brand": item.get("brand"),
+                    "quantity": item.get("quantity"),
+                    "unit_price": item.get("unit_price"),
+                    "db_name": None,
+                    "code": barcode,
+                    "plastic_info": None,
+                    "source": "mapping" if barcode else "fuzzy"
+                }
+                
+                if not barcode:
                     # Fuzzy Search
-                    matches = fuzzy_search.fuzzy_find_product(item_name, limit=1)
-                    t_search_end = time.time()
-                    
+                    matches = fuzzy_search.fuzzy_find_product(norm_name, limit=1)
                     if matches:
-                        best_match = matches[0]
-                        enrichment["code"] = best_match.get("code")
-                        search_info = f"Fuzzy ({t_search_end - t_search_start:.3f}s)"
-                        
-                        # NO LONGER AUTO-SAVING: Confirmation is now manual from frontend
-                    else:
-                        search_info = f"ECHEC ({t_search_end - t_search_start:.3f}s)"
-                
-                # --- DB Enrichment Phase ---
-                t_db_start = time.time()
+                        enrichment["code"] = matches[0].get("code")
+
                 if enrichment["code"]:
-                    plastic_info = dbtoplastic.get_plastic_info(enrichment["code"])
-                    if "error" not in plastic_info:
-                        enrichment["plastic_info"] = plastic_info
-                        enrichment["db_name"] = plastic_info.get("product_name")
-                t_db_end = time.time()
+                    info = dbtoplastic.get_plastic_info(enrichment["code"])
+                    if "error" not in info:
+                        enrichment["plastic_info"] = info
+                        enrichment["db_name"] = info.get("product_name")
                 
                 enriched_items.append(enrichment)
-                t_item_end = time.time()
-                
-                # Final log for this item
-                total_item_time = t_item_end - t_item_start
-                db_time = t_db_end - t_db_start
-                
-                yield json.dumps({
-                    "type": "log", 
-                    "message": f"[{index+1}/{len(items)}] {item_name} | Rech: {search_info} | DB: {db_time:.3f}s | Total: {total_item_time:.3f}s"
-                }) + "\n"
+                yield json.dumps({"type": "log", "message": f"[{index+1}/{len(extracted_items)}] {norm_name} traité."}) + "\n"
 
-            t4 = time.time()
-            total_duration = t4 - t0
-            yield json.dumps({"type": "log", "message": f"Analyse complète terminée en {total_duration:.2f} sec."}) + "\n"
-            
             # Final Result
-            result_data["items"] = enriched_items
-            yield json.dumps({"type": "result", "data": result_data}) + "\n"
+            final_result = {
+                "chain": chain,
+                "items": enriched_items,
+                "stats": {
+                    "ocr_duration": ocr_duration,
+                    "extraction_duration": extract_duration,
+                    "using_gpu": USE_LLM,
+                    "total_duration": time.time() - t0
+                }
+            }
+            yield json.dumps({"type": "result", "data": final_result}) + "\n"
 
         except Exception as e:
-            yield json.dumps({"type": "error", "message": str(e)}) + "\n"
+            yield json.dumps({"type": "error", "message": f"Erreur fatale: {str(e)}"}) + "\n"
         finally:
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
 
     return StreamingResponse(process_receipt(), media_type="application/x-ndjson")
 
-
-
 if __name__ == "__main__":
     import uvicorn
+    # Use 0.0.0.0 for Docker
     uvicorn.run(app, host="0.0.0.0", port=8000)
-
