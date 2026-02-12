@@ -28,7 +28,7 @@ app.add_middleware(
 )
 
 # Detect hardware to decide on LLM usage
-USE_LLM = ocr.device != "cpu"
+USE_LLM = ocr.device != "cpu" and pipelinellm.Llama is not None
 if not USE_LLM:
     print("WARNING: No GPU detected. Falling back to Regex-based extraction (extract_from_ocr).")
 

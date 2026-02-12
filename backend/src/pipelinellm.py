@@ -1,4 +1,8 @@
-from llama_cpp import Llama
+try:
+    from llama_cpp import Llama
+except (ImportError, RuntimeError, OSError) as e:
+    print(f"Warning: Could not import llama_cpp. LLM features will be disabled. Error: {e}")
+    Llama = None
 import sys
 import re
 import json
@@ -17,6 +21,9 @@ _llm_instance = None
 
 def get_llm():
     global _llm_instance
+    if Llama is None:
+        raise RuntimeError("Llama library is not available. Ensure llama-cpp-python is correctly installed and CUDA libraries are present if using a GPU build.")
+        
     if _llm_instance is None:
         print(f"Loading LLM model from {MODEL_PATH}...")
         try:

@@ -16,10 +16,14 @@ from transformers import LightOnOcrForConditionalGeneration, LightOnOcrProcessor
 
 device = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
 dtype = torch.float32 if device == "mps" else torch.bfloat16
-print(f"OCR Model running on device: {device}")
-
-model = LightOnOcrForConditionalGeneration.from_pretrained(model_path, torch_dtype=dtype).to(device)
-processor = LightOnOcrProcessor.from_pretrained(model_path)
+if device != "cpu":
+    print(f"Loading LightOn OCR model on {device}...")
+    model = LightOnOcrForConditionalGeneration.from_pretrained(model_path, torch_dtype=dtype).to(device)
+    processor = LightOnOcrProcessor.from_pretrained(model_path)
+else:
+    print("CPU detected. Skipping LightOn OCR model load. Will use Tesseract fallback.")
+    model = None
+    processor = None
 
 
 class TimeLimitStoppingCriteria(StoppingCriteria):
@@ -53,6 +57,9 @@ def run_ocr_on_image(image_path: str) -> str:
     """
     Internal helper to run the OCR model on a single image file.
     """
+    if model is None or device == "cpu":
+        return run_tesseract_ocr(image_path)
+
     t_start = time.time()
     
     conversation = [{"role": "user", "content": [{"type": "image", "path": image_path}]}]
