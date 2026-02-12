@@ -7,6 +7,7 @@ import sys
 import re
 import json
 import os
+import time
 from abbreviations import ABBREVIATIONS
 
 # --- Configuration Parameters (Override via ENV for Docker) ---
@@ -57,7 +58,6 @@ def clean_ocr_text(text):
             continue
             
         cleaned_lines.append(line)
-        
     return "\n".join(cleaned_lines)
 
 
@@ -115,6 +115,7 @@ OUTPUT doit être un objet JSON simple avec une liste de chaînes de caractères
 }
 """
     try:
+        t_start = time.time()
         response = llm.create_chat_completion(
             messages=[
                 {"role": "system", "content": system_prompt},
@@ -124,6 +125,8 @@ OUTPUT doit être un objet JSON simple avec une liste de chaînes de caractères
             max_tokens=None,
             stream=False
         )
+        duration = time.time() - t_start
+        print(f"LLM Raw Lines Extraction Timing: {duration:.2f}s", flush=True)
         content = response['choices'][0]['message']['content']
         
         match = re.search(r'```json\n?(.*?)\n?```', content, re.DOTALL)
@@ -164,29 +167,27 @@ Je vais te donner une liste de lignes extraites d'un ticket de caisse.
 Certaines lignes ont des "Suggestions" pour les abréviations.
 
 TA TACHE :
-1. Pour chaque ligne listée ci-dessous, identifie le produit, la marque, la quantité et le prix.
+1. Pour chaque ligne listée ci-dessous, identifie le produit et la marque.
 2. NORMALISE le nom du produit ("normalized_name") :
    - Garde le nom originale sans ajouter d'information dont tu n'es pas sur.
-   - UTILISE les suggestions fournies pour remplacer les abréviations si elles sont pertinentes pour le contexte, sinon ignore les suggestions et remplace les abréviations par un mot cohérent avec le contexte.
+   - UTILISE les suggestions fournies pour remplacer les abréviations si elles sont pertinentes pour le contexte.
    - Supprime la marque du nom normalisé.
 
-FORMAT DE SORTIE (JSON uniquement) :
-{
-  "items": [
-    {
-      "raw_line": "texte original exact de la ligne fournie",
-      "normalized_name": "nom normalisé (sans marque)",
-      "brand": "marque détectée (ou null)",
-      "quantity": 1,
-      "unit_price": 0.00
-    }
-  ]
-}
+FORMAT DE SORTIE (Texte compact uniquement, pas de JSON) :
+Produis une liste où chaque ligne suit ce format exact séparé par des pipes '|' :
+RAW_LINE | NORMALIZED_NAME | BRAND
+
+Exemple : 
+AUCHAN SUCRE BLANC .. 1,67 | Sucre blanc | Auchan
+*BARILLA COQUILLETT.. | Pâtes Coquillettes | Barilla
+
+Utilise 'None' si une information est manquante.
 """
 
     user_prompt = f"Voici les lignes à traiter :\n{items_block}"
 
     try:
+        t_start = time.time()
         response = llm.create_chat_completion(
             messages=[
                 {"role": "system", "content": system_prompt},
@@ -196,18 +197,36 @@ FORMAT DE SORTIE (JSON uniquement) :
             max_tokens=None,
             stream=False
         )
+        duration = time.time() - t_start
+        print(f"LLM Normalization Timing: {duration:.2f}s", flush=True)
         content = response['choices'][0]['message']['content']
         
-        match = re.search(r'```json\n?(.*?)\n?```', content, re.DOTALL)
-        if match:
-            json_str = match.group(1)
-        else:
-            json_str = content
+        # Compact Format Parser
+        items = []
+        lines = content.strip().split('\n')
+        for line in lines:
+            if '|' not in line:
+                continue
             
-        data = json.loads(json_str)
-        if isinstance(data, list):
-            return {"items": data}
-        return data if isinstance(data, dict) else {"items": []}
+            parts = [p.strip() for p in line.split('|')]
+            if len(parts) < 2:
+                continue
+                
+            # Fill missing parts with defaults if LLM truncated line
+            while len(parts) < 3:
+                parts.append("None")
+            
+            raw_line = parts[0]
+            norm_name = parts[1]
+            brand = parts[2] if parts[2].lower() not in ["none", "null", ""] else None
+                
+            items.append({
+                "raw_line": raw_line,
+                "normalized_name": norm_name,
+                "brand": brand
+            })
+            
+        return {"items": items}
     except Exception as e:
         print(f"Error in normalize_items_with_hints: {e}")
         return {"items": []}
@@ -246,7 +265,63 @@ def extract_info_from_ticket(ticket_text):
 
 def main():
     # Only for testing via CLI
-    ticket = "Example ticket text..."
+    ticket = """
+    ------------------------------
+telephone: 03.63.36.74.54  
+www.auchan.fr
+
+Vous avez été accueilli par CLAIRE  
+Le 14 décembre 2025 à 10:52:33
+
+Caisse : 008  
+Ticket : 76832  
+Hôte(sse) : 513
+
+---
+
+AUCHAN SUCRE BLANC .. 1,67  
+*VERGERS ASTERIX PO.. 5,38  
+*QUAKER CRUESLI CHO.. 2,93  
+*SUZIWAN SAUCE SOJA.. 2,13  
+*BARILLA SAUCE PEST.. 1,94  
+*BARILLA COQUILLETT.. 2,00  
+*OIGNON 1KG GAMME + 2,99  
+*PDT FRITE PURÉE PO.. 2,89  
+*TOMATE RONDE EN GR.. 1,17  
+*FOURNÉE DORÉE BRIO.. 1,65  
+*BANANE ANTILLES 5 .. 2,45  
+*AUCHAN WRAPS X6 370G 2*2,35 4,70  
+*NATURE VALLEY BARR.. 2,41  
+*LONGUE CONSERVATIO.. 2,17  
+*BANANE ANTILLES 3 .. 1,50  
+*BLANC DE POIREAU 5.. 3,59  
+*FLEURY JB SUP CSN .. 2,91  
+*FINDUS EPINARDS BR.. 2,99  
+*FILET TRANCHE POUL.. 3,47  
+*FLEURY JB SUP CSN .. 2,91
+
+---
+
+Articles avec Remise  
+*KLEENEX NOUV FAMIL.. 2*3,07 4,30  
+BOITE DE MOUCHOIR.. -1,84
+
+TOTAL REMISES -1,84
+
+Total 58,15 €
+
+TVA% TVA Net Brut  
+5,50 2,82 51,03 53,85  
+20,00 0,72 3,58 4,30  
+Brut 3,54 54,61 58,15
+
+Montant total des remises 1,84
+
+Reçu BON DE REDUCTION
+------------------------------
+
+--- End Test ---
+    """
     data = extract_info_from_ticket(ticket)
     print(json.dumps(data, indent=2, ensure_ascii=False))
 

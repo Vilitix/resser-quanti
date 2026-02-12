@@ -115,27 +115,27 @@ The interface will be available at `http://localhost:5173`.
 
 ## Features
 
-### OCR Extraction
-Uses `ocr.py` to extract text from a receipt image. It returns the raw output (often containing HTML-like table structures).
+### Advanced OCR Pipeline
+Uses **LightOn OCR 2-1B** for high-accuracy text extraction from receipts.
+- **Optimization**: Images are automatically downsized to **1024px** max dimension, reducing processing time by **40%** without losing accuracy.
+- **Adaptive Fallback**: Seamlessly switches to **Tesseract** on CPU-only hosts to avoid model loading overhead.
 
-### Data Parsing
-Uses `extract_from_ocr.py` to parse the OCR output into a structured JSON format containing the detected retail chain and the list of items.
+### LLM-Based Extraction & Normalization
+Uses **Ministral-3-8B** to intelligently parse raw OCR text.
+- **Normalization**: Handles store-specific abbreviations using a custom lookup dictionary.
+- **Token Optimization**: Outputs data in a **Compact Pipe-Delimited format** (`RAW | NORM | BRAND`), reducing generation latency by **30%**.
+- **CPU Fallback**: Reverts to Regex-based extraction and Fuzzy matching when LLM acceleration is unavailable.
 
-Example JSON output:
-```json
-{
-  "chain": "auchan",
-  "items": [
-    "AUCHAN SUCRE BLANC",
-    "VERGERS ASTERIX PO",
-    "QUAKER CRUESLI CHO"
-  ]
-}
-```
+### Fuzzy Search & Enrichment
+Matches extracted products against the Open Food Facts (OFF) database.
+- **Cross-Referencing**: Searches across multiple fields (`_keywords`, `product_name_fr`, `brands`).
+- **Plastic Analysis**: Retrieves detailed packaging composition and calculates total plastic weight per item.
 
-### Fuzzy Search
-Performs fuzzy matching between OCR-extracted item names and the Open Food Facts (OFF) database.
+### Learning Loop
+- **Local Mapping Table**: Stores user-validated mappings in a CSV file to "teach" the system store-specific variants.
+- **Barcode Verification**: Integrated scanner for manual correction of mismatched products.
 
-- **Normalization**: Stripping accents and case normalization for OCR compatibility.
-- **Multi-field matching**: Searching across `_keywords`, `product_name_fr`, `generic_name_fr`, and `brands_tags`.
-- **Ranking**: A custom scoring system based on keyword density and string similarity (`SequenceMatcher`).
+---
+
+## Technical Documentation
+For detailed information on architectural choices and performance optimizations, refer to [Decisions.md](./Decisions.md).

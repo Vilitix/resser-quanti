@@ -100,9 +100,7 @@ async def upload_file(file: UploadFile = File(...)):
                     extracted_items.append({
                         "raw_line": item_name,
                         "normalized_name": item_name,
-                        "brand": None,
-                        "quantity": 1,
-                        "unit_price": 0.00
+                        "brand": None
                     })
             
             extract_duration = time.time() - t_extract_start
@@ -125,8 +123,6 @@ async def upload_file(file: UploadFile = File(...)):
                     "raw_line": raw_name,
                     "ocr_name": norm_name,
                     "brand": item.get("brand"),
-                    "quantity": item.get("quantity"),
-                    "unit_price": item.get("unit_price"),
                     "db_name": None,
                     "code": barcode,
                     "plastic_info": None,
