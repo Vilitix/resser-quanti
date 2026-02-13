@@ -32,7 +32,9 @@ def get_llm():
                 model_path=MODEL_PATH,
                 n_ctx=CONTEXT_WINDOW,
                 n_gpu_layers=N_GPU_LAYERS,
-                verbose=False
+                verbose=False,
+                flash_attn=True, # kwarg if supported
+                flash_attn_type=1 # 1 = LLAMA_FLASH_ATTN_TYPE_ENABLED
             )
         except Exception as e:
             print(f"Error loading LLM model: {e}")
@@ -97,138 +99,108 @@ def find_abbreviation_hints(text):
     return ", ".join(hints) if hints else None
 
 
-def extract_raw_lines(llm, cleaned_text):
+def enhance_text_with_hints(text):
     """
-    First Prompt: Extract the list of product lines from the text purely.
+    Scans the text, finds abbreviations, and appends them to the end of each line
+    so the LLM has them as context in a single prompt.
     """
-    system_prompt = """
-ANALYSE ce ticket de caisse et EXTRAIS la liste des lignes correspondant à des articles achetés.
-NE MODIFIE PAS le texte. Recopie exactement le libellé brut de chaque article.
-IGNORE les totaux, dates, paiements, vendeurs, etc.
-
-OUTPUT doit être un objet JSON simple avec une liste de chaînes de caractères :
-{
-  "raw_lines": [
-    "LIBELLE ARTICLE 1",
-    "LIBELLE ARTICLE 2"
-  ]
-}
-"""
-    try:
-        t_start = time.time()
-        response = llm.create_chat_completion(
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": cleaned_text}
-            ],
-            temperature=0.1, 
-            max_tokens=None,
-            stream=False
-        )
-        duration = time.time() - t_start
-        print(f"LLM Raw Lines Extraction Timing: {duration:.2f}s", flush=True)
-        content = response['choices'][0]['message']['content']
-        
-        match = re.search(r'```json\n?(.*?)\n?```', content, re.DOTALL)
-        if match:
-            json_str = match.group(1)
-        else:
-            json_str = content
+    lines = text.split('\n')
+    enhanced_lines = []
+    
+    for line in lines:
+        if not line.strip():
+            continue
             
-        data = json.loads(json_str)
-        if isinstance(data, list):
-            return data
-        return data.get("raw_lines", []) if isinstance(data, dict) else []
-        
-    except Exception as e:
-        print(f"Error in extract_raw_lines: {e}")
-        return [l for l in cleaned_text.split('\n') if len(l) > 5]
-
-
-def normalize_items_with_hints(llm, raw_lines):
-    """
-    Second Prompt: Normalize the extracted lines using hints from the dictionary.
-    """
-    if not raw_lines:
-        return {"items": []}
-
-    lines_with_context = []
-    for line in raw_lines:
         hints = find_abbreviation_hints(line)
         if hints:
-            lines_with_context.append(f"'{line}' (Suggestions: {hints})")
+            # Append hints in a structured way that the LLM can parse
+            enhanced_lines.append(f"{line}  {{Suggestions: {hints}}}")
         else:
-            lines_with_context.append(f"'{line}'")
+            enhanced_lines.append(line)
             
-    items_block = "\n".join(lines_with_context)
+    return "\n".join(enhanced_lines)
+
+
+def extract_and_normalize_items(llm, enhanced_text):
+    """
+    Single Combined Prompt: Extract items and normalize them using the embedded hints.
+    Output is compact text (pipe-separated) to save tokens, then parsed into JSON.
+    """
     system_prompt = """
-Tu es un expert en normalisation de produits de supermarché.
-Je vais te donner une liste de lignes extraites d'un ticket de caisse.
-Certaines lignes ont des "Suggestions" pour les abréviations.
+Tu es un expert en extraction et normalisation de tickets de caisse.
+Je vais te fournir le texte brut d'un ticket.
+Certaines lignes contiennent des "Suggestions" (ex: {Suggestions: PDT -> Pomme de Terre}) à la fin. CE NE SONT PAS DES ARTICLES, MAIS DES AIDES POUR TOI.
 
 TA TACHE :
-1. Pour chaque ligne listée ci-dessous, identifie le produit et la marque.
-2. NORMALISE le nom du produit ("normalized_name") :
-   - Garde le nom originale sans ajouter d'information dont tu n'es pas sur.
-   - UTILISE les suggestions fournies pour remplacer les abréviations si elles sont pertinentes pour le contexte.
-   - Supprime la marque du nom normalisé.
+1. Identifie TOUTES les lignes correspondant à des achats de produits.
+   - INCLUS les articles listés dans les sections "Articles avec Remice", "Promotions" ou similaires.
+   - Ignore les dates, les totaux globaux (Total, TVA), les paiements et les vendeurs.
+2. Pour chaque produit, génère UNE SEULE ligne de sortie avec les informations suivantes séparées par des pipes '|' :
+   RAW_LINE | NORMALIZED_NAME | BRAND | QUANTITY
 
-FORMAT DE SORTIE (Texte compact uniquement, pas de JSON) :
-Produis une liste où chaque ligne suit ce format exact séparé par des pipes '|' :
-RAW_LINE | NORMALIZED_NAME | BRAND
+   - RAW_LINE : Le texte original de la ligne (sans les suggestions).
+   - NORMALIZED_NAME : Le nom du produit normalisé en français clair.
+     * UTILISE les suggestions pour résoudre les abréviations.
+     * Supprime la marque du nom.
+   - BRAND : La marque du produit (ou 'None' si inconnue).
+   - QUANTITY : La quantité (nombre int, défaut 1).
 
-Exemple : 
-AUCHAN SUCRE BLANC .. 1,67 | Sucre blanc | Auchan
-*BARILLA COQUILLETT.. | Pâtes Coquillettes | Barilla
-
-Utilise 'None' si une information est manquante.
+Exemple de sortie :
+AUCHAN SUCRE BLANC .. 1,67 | Sucre blanc | Auchan | 1
+*BARILLA COQUILLETT.. | Coquillettes | Barilla | 1
+*KLEENEX NOUV FAMIL.. | Mouchoirs | Kleenex | 2
 """
-
-    user_prompt = f"Voici les lignes à traiter :\n{items_block}"
 
     try:
         t_start = time.time()
         response = llm.create_chat_completion(
             messages=[
                 {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_prompt}
+                {"role": "user", "content": enhanced_text}
             ],
-            temperature=TEMPERATURE,
+            temperature=0.1,
             max_tokens=None,
             stream=False
         )
         duration = time.time() - t_start
-        print(f"LLM Normalization Timing: {duration:.2f}s", flush=True)
+        print(f"LLM Extraction & Normalization Timing: {duration:.2f}s", flush=True)
         content = response['choices'][0]['message']['content']
         
-        # Compact Format Parser
         items = []
         lines = content.strip().split('\n')
         for line in lines:
-            if '|' not in line:
+            line = line.strip()
+            if not line or '|' not in line:
                 continue
             
             parts = [p.strip() for p in line.split('|')]
-            if len(parts) < 2:
-                continue
-                
-            # Fill missing parts with defaults if LLM truncated line
-            while len(parts) < 3:
+            
+            # Ensure we have enough parts, fill with safe defaults if truncated
+            while len(parts) < 4:
                 parts.append("None")
             
             raw_line = parts[0]
             norm_name = parts[1]
             brand = parts[2] if parts[2].lower() not in ["none", "null", ""] else None
+            
+            # Parse Quantity
+            try:
+                qty_str = parts[3].lower().replace('x', '').strip()
+                quantity = int(float(qty_str)) if qty_str and qty_str != "none" else 1
+            except ValueError:
+                quantity = 1
                 
             items.append({
                 "raw_line": raw_line,
                 "normalized_name": norm_name,
-                "brand": brand
+                "brand": brand,
+                "quantity": quantity
             })
             
         return {"items": items}
+
     except Exception as e:
-        print(f"Error in normalize_items_with_hints: {e}")
+        print(f"Error in extract_and_normalize_items: {e}")
         return {"items": []}
 
 
@@ -241,7 +213,10 @@ def extract_info_from_ticket(ticket_text):
     # 1. Cleaning
     cleaned_text = clean_ocr_text(ticket_text)
     
-    # 2. Detect retail chain (heuristic)
+    # 2. Add Hints (Pre-computation)
+    enhanced_text = enhance_text_with_hints(cleaned_text)
+    
+    # 3. Detect retail chain (heuristic)
     chain = "unknown"
     ocr_lower = ticket_text.lower()
     known_chains = ["auchan", "leclerc", "carrefour", "lidl", "intermarche", "superu", "biocoop", "monoprix", "match"]
@@ -250,13 +225,9 @@ def extract_info_from_ticket(ticket_text):
             chain = c
             break
 
-    # 3. Step 1: Extract Raw Lines
-    raw_lines = extract_raw_lines(llm, cleaned_text)
-    if not raw_lines:
-        return {"chain": chain, "items": []}
-        
-    # 4. Step 2: Normalize with Dictionary Hints
-    final_data = normalize_items_with_hints(llm, raw_lines)
+    # 4. Single Pass Extraction & Normalization
+    final_data = extract_and_normalize_items(llm, enhanced_text)
+    
     if isinstance(final_data, dict):
         final_data["chain"] = chain
         return final_data
