@@ -1,10 +1,19 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useState, useEffect } from 'react';
 import { Upload, FileType, CheckCircle, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function FileUploader({ onFileSelect, isLoading }) {
     const [dragActive, setDragActive] = useState(false);
     const [error, setError] = useState(null);
+    const [previewUrl, setPreviewUrl] = useState(null);
+
+    useEffect(() => {
+        return () => {
+            if (previewUrl) {
+                URL.revokeObjectURL(previewUrl);
+            }
+        };
+    }, [previewUrl]);
 
     const handleDrag = (e) => {
         e.preventDefault();
@@ -26,25 +35,31 @@ export default function FileUploader({ onFileSelect, isLoading }) {
         return true;
     };
 
+    const processFile = (file) => {
+        if (validateFile(file)) {
+            if (file.type.startsWith('image/')) {
+                const url = URL.createObjectURL(file);
+                setPreviewUrl(url);
+            } else {
+                setPreviewUrl(null);
+            }
+            onFileSelect(file);
+        }
+    };
+
     const handleDrop = (e) => {
         e.preventDefault();
         e.stopPropagation();
         setDragActive(false);
 
         if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-            const file = e.dataTransfer.files[0];
-            if (validateFile(file)) {
-                onFileSelect(file);
-            }
+            processFile(e.dataTransfer.files[0]);
         }
     };
 
     const handleChange = (e) => {
         if (e.target.files && e.target.files[0]) {
-            const file = e.target.files[0];
-            if (validateFile(file)) {
-                onFileSelect(file);
-            }
+            processFile(e.target.files[0]);
         }
     };
 
@@ -69,23 +84,35 @@ export default function FileUploader({ onFileSelect, isLoading }) {
                     disabled={isLoading}
                 />
 
-                <div className="flex flex-col items-center justify-center py-20 px-6 text-center">
-                    <div className="mb-8 p-5 rounded-2xl bg-zinc-900 border border-zinc-800 shadow-sm">
-                        <Upload className="w-6 h-6 text-zinc-400" />
-                    </div>
+                <div className="flex flex-col items-center justify-center min-h-[300px] text-center">
+                    {previewUrl ? (
+                        <div className="relative w-full h-full flex flex-col items-center justify-center p-8">
+                            <img
+                                src={previewUrl}
+                                alt="Aperçu"
+                                className="max-h-[400px] w-auto object-contain rounded-lg shadow-2xl"
+                            />
+                        </div>
+                    ) : (
+                        <div className="py-20 px-6">
+                            <div className="mb-8 p-5 rounded-2xl bg-zinc-900 border border-zinc-800 shadow-sm inline-block">
+                                <Upload className="w-6 h-6 text-zinc-400" />
+                            </div>
 
-                    <h3 className="text-xl font-medium text-white mb-2">
-                        {isLoading ? "Traitement en cours..." : "Importer un reçu"}
-                    </h3>
-                    <p className="text-zinc-500 max-w-xs mx-auto mb-8 text-sm font-light leading-relaxed">
-                        Glissez votre document ici ou sélectionnez un fichier depuis votre ordinateur.
-                    </p>
+                            <h3 className="text-xl font-medium text-white mb-2">
+                                {isLoading ? "Traitement en cours..." : "Importer un reçu"}
+                            </h3>
+                            <p className="text-zinc-500 max-w-xs mx-auto mb-8 text-sm font-light leading-relaxed">
+                                Glissez votre document ici ou sélectionnez un fichier depuis votre ordinateur.
+                            </p>
 
-                    <div className="flex gap-3 text-[10px] font-bold text-zinc-600 uppercase tracking-widest">
-                        <span className="px-2 py-1 rounded-md border border-zinc-800">PDF</span>
-                        <span className="px-2 py-1 rounded-md border border-zinc-800">JPG</span>
-                        <span className="px-2 py-1 rounded-md border border-zinc-800">PNG</span>
-                    </div>
+                            <div className="flex gap-3 justify-center text-[10px] font-bold text-zinc-600 uppercase tracking-widest">
+                                <span className="px-2 py-1 rounded-md border border-zinc-800">PDF</span>
+                                <span className="px-2 py-1 rounded-md border border-zinc-800">JPG</span>
+                                <span className="px-2 py-1 rounded-md border border-zinc-800">PNG</span>
+                            </div>
+                        </div>
+                    )}
                 </div>
 
                 {/* Scan line animation when loading */}
