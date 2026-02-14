@@ -24,7 +24,7 @@ def _get_collection():
         print(f"Error connecting to MongoDB: {e}")
         return None
 
-def _find_candidates(collection, query_words, limit_count=100):
+def _find_candidates(collection, query_words, brand_hint=None, limit_count=100):
     candidates = []
     seen_ids = set()
 
@@ -46,7 +46,29 @@ def _find_candidates(collection, query_words, limit_count=100):
                 added += 1
         return added
 
-    # Tier 1: Match ALL query words in _keywords (Highest precision)
+    # Tier 0: Brand Specific Search (Highest Priority)
+    if brand_hint:
+        brand_regex = {"$regex": re.escape(brand_hint), "$options": "i"}
+        
+        # 0.1: Brand + All Words (Very specific)
+        add_candidates({
+            "brands": brand_regex,
+            "_keywords": {"$all": query_words}
+        }, limit_count)
+        
+        # 0.2: Brand + Any meaningful words
+        # Filter out words that are part of the brand itself to ensure we match the product name
+        safe_words = [w for w in query_words if w not in brand_hint]
+        if not safe_words: 
+            safe_words = query_words
+            
+        if len(candidates) < limit_count and safe_words:
+             add_candidates({
+                "brands": brand_regex,
+                "_keywords": {"$in": safe_words}
+            }, limit_count)
+
+    # Tier 1: Match ALL query words in _keywords (Highest precision for non-brand focused)
     add_candidates({"_keywords": {"$all": query_words}}, limit_count)
     
     # Tier 2: Match at least 2 words if possible (if we have >2 words)
@@ -168,7 +190,7 @@ def _search_core(query_str, brand_hint=None, limit=5):
     query_words = words
 
     # 1. Find Candidates
-    candidates = _find_candidates(collection, query_words, limit_count=100)
+    candidates = _find_candidates(collection, query_words, brand_hint=normalized_brand, limit_count=100)
 
     # 2. Rank Candidates
     results = []

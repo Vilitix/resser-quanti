@@ -100,7 +100,8 @@ async def upload_file(file: UploadFile = File(...)):
                     extracted_items.append({
                         "raw_line": item_name,
                         "normalized_name": item_name,
-                        "brand": None
+                        "brand": None,
+                        "quantity": 1
                     })
             
             extract_duration = time.time() - t_extract_start
@@ -114,15 +115,14 @@ async def upload_file(file: UploadFile = File(...)):
                 raw_name = item.get("raw_line")
                 norm_name = item.get("normalized_name")
                 
-                # Check Mapping Table first
-                barcode = dictionnary_ticket.is_in_table(mapping_table, norm_name, chain)
-                if not barcode and raw_name != norm_name:
-                    barcode = dictionnary_ticket.is_in_table(mapping_table, raw_name, chain)
+                # Check Mapping Table first (using raw name as per dictionary structure)
+                barcode = dictionnary_ticket.is_in_table(mapping_table, raw_name, chain)
                 
                 enrichment = {
                     "raw_line": raw_name,
                     "ocr_name": norm_name,
                     "brand": item.get("brand"),
+                    "quantity": item.get("quantity", 1),
                     "db_name": None,
                     "code": barcode,
                     "plastic_info": None,
@@ -130,8 +130,8 @@ async def upload_file(file: UploadFile = File(...)):
                 }
                 
                 if not barcode:
-                    # Fuzzy Search
-                    matches = fuzzy_search.fuzzy_find_product(norm_name, limit=1)
+                    # Fuzzy Search - Use LLM extracted info (Name + Brand)
+                    matches = fuzzy_search.fuzzy_search_from_llm(item, limit=1)
                     if matches:
                         enrichment["code"] = matches[0].get("code")
 
