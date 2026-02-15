@@ -136,7 +136,7 @@ TA TACHE :
    - INCLUS les articles listés dans les sections "Articles avec Remice", "Promotions" ou similaires.
    - Ignore les dates, les totaux globaux (Total, TVA), les paiements et les vendeurs.
 2. Pour chaque produit, génère UNE SEULE ligne de sortie avec les informations suivantes séparées par des pipes '|' :
-   RAW_LINE | NORMALIZED_NAME | BRAND | QUANTITY
+   RAW_LINE | NORMALIZED_NAME | BRAND | QUANTITY | CATEGORY
 
    - RAW_LINE : Le texte original de la ligne (sans les suggestions).
    - NORMALIZED_NAME : Le nom du produit normalisé en français clair.
@@ -144,11 +144,11 @@ TA TACHE :
      * Supprime la marque du nom.
    - BRAND : La marque du produit (ou 'None' si inconnue).
    - QUANTITY : La quantité (nombre int, défaut 1).
-
+   - CATEGORY : La catégorie du produit (ou 'None' si inconnue).
 Exemple de sortie :
-AUCHAN SUCRE BLANC .. 1,67 | Sucre blanc | Auchan | 1
-*BARILLA COQUILLETT.. | Coquillettes | Barilla | 1
-*KLEENEX NOUV FAMIL.. | Mouchoirs | Kleenex | 2
+AUCHAN SUCRE BLANC .. 1,67 | Sucre blanc | Auchan | 1 | Sucre
+*BARILLA COQUILLETT.. | Coquillettes | Barilla | 1 | Pasta
+*KLEENEX NOUV FAMIL.. | Mouchoirs | Kleenex | 2 | Hygiène
 """
 
     try:
@@ -176,7 +176,7 @@ AUCHAN SUCRE BLANC .. 1,67 | Sucre blanc | Auchan | 1
             parts = [p.strip() for p in line.split('|')]
             
             # Ensure we have enough parts, fill with safe defaults if truncated
-            while len(parts) < 4:
+            while len(parts) < 5:
                 parts.append("None")
             
             raw_line = parts[0]
@@ -189,12 +189,16 @@ AUCHAN SUCRE BLANC .. 1,67 | Sucre blanc | Auchan | 1
                 quantity = int(float(qty_str)) if qty_str and qty_str != "none" else 1
             except ValueError:
                 quantity = 1
-                
+            
+            # Obtrain Category
+            category = parts[4] if parts[4].lower() not in ["none", "null", ""] else None
+
             items.append({
                 "raw_line": raw_line,
                 "normalized_name": norm_name,
                 "brand": brand,
-                "quantity": quantity
+                "quantity": quantity,
+                "category": category
             })
             
         return {"items": items}

@@ -114,13 +114,15 @@ async def upload_file(file: UploadFile = File(...)):
             for index, item in enumerate(extracted_items):
                 raw_name = item.get("raw_line")
                 norm_name = item.get("normalized_name")
-                
+                category = item.get("category")
+
                 # Check Mapping Table first (using raw name as per dictionary structure)
                 barcode = dictionnary_ticket.is_in_table(mapping_table, raw_name, chain)
                 
                 enrichment = {
                     "raw_line": raw_name,
                     "ocr_name": norm_name,
+                    "category": category,
                     "brand": item.get("brand"),
                     "quantity": item.get("quantity", 1),
                     "db_name": None,

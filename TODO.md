@@ -1,4 +1,4 @@
-- add field we can sort like certain categories (fruit, legumes, etc) to speed up fuzzy matching. Can bring smart other ideas.
+- Category done, Refine LLM prompt to extract standardized Open Food Facts (OFF) categories to optimize search filtering. (Can bring smart other ideas for further speed up).
 - Fallback done, need a way to scrap the solution (which is given differently than the previous model)
 - Later on we could use the csv file to train a model to predict the item / barcode from the item name on receipt.
 - Improve the UI

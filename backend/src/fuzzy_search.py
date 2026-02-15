@@ -24,11 +24,19 @@ def _get_collection():
         print(f"Error connecting to MongoDB: {e}")
         return None
 
-def _find_candidates(collection, query_words, brand_hint=None, limit_count=100):
+def _find_candidates(collection, query_words, brand_hint=None, category_hint=None, limit_count=100):
     candidates = []
     seen_ids = set()
 
     def add_candidates(filter_query, batch_limit):
+        if category_hint:
+            cat = category_hint.lower().strip()
+
+            # Check both English and French category tags
+            filter_query["categories_tags"] = {
+                "$in": [f"en:{cat}", f"fr:{cat}"]
+            }
+
         if len(candidates) >= limit_count:
             return 0
         
@@ -162,7 +170,7 @@ def _score_candidate(doc, full_query_norm, query_words, brand_norm_hint=None):
         }
     }
 
-def _search_core(query_str, brand_hint=None, limit=5):
+def _search_core(query_str, brand_hint=None, category_hint=None, limit=5):
     """
     Core search function that handles candidate fetching and ranking.
     """
@@ -190,7 +198,17 @@ def _search_core(query_str, brand_hint=None, limit=5):
     query_words = words
 
     # 1. Find Candidates
-    candidates = _find_candidates(collection, query_words, brand_hint=normalized_brand, limit_count=100)
+    candidates = _find_candidates(collection, query_words, brand_hint=normalized_brand, category_hint=category_hint,limit_count=100)
+
+    # Fallback: If no candidates found with category_hint, try without brand hint to get more results
+    
+    if not candidates and category_hint:
+        print(f"Fallback: No items in '{category_hint}'. Retrying without category filter...")
+        candidates = _find_candidates(collection, query_words, brand_hint=normalized_brand, category_hint=None,limit_count=100)
+
+    if not candidates and brand_hint:
+        print("Final Fallback: No items with brand. Retrying all...")
+        candidates = _find_candidates(collection, query_words, brand_hint=None, category_hint=None,limit_count=100)
 
     # 2. Rank Candidates
     results = []
@@ -224,13 +242,15 @@ def fuzzy_search_from_llm(llm_item_json, limit=5):
     {
        "normalized_name": "...",
        "brand": "..."
+       ""category": "..." (optional)
     }
     """
     name = llm_item_json.get("normalized_name", "")
     brand = llm_item_json.get("brand", "")
+    category = llm_item_json.get("category", "")
     
     # If using LLM Item, we treat name and brand as distinctly useful hints
-    return _search_core(name, brand_hint=brand, limit=limit)
+    return _search_core(name, brand_hint=brand, category_hint=category, limit=limit)
 
 if __name__ == "__main__":
     import json
@@ -246,15 +266,15 @@ if __name__ == "__main__":
     else:
         # Example Test for new functionality
         test_cases = [
-            {"normalized_name": "SAUCE SOJA", "brand": "SUZIWAN"},
-            {"normalized_name": "CRUESLI CHOCOLAT", "brand": "QUAKER"},
-            {"normalized_name": "SUCRE BLANC", "brand": "AUCHAN"},
-            {"normalized_name": "SAUCE PESTO", "brand": "BARILLA"},
+            {"normalized_name": "SAUCE SOJA", "brand": "SUZIWAN", "category": "sauces"},
+            {"normalized_name": "CRUESLI CHOCOLAT", "brand": "QUAKER", "category": "cereals"},
+            {"normalized_name": "SUCRE BLANC", "brand": "AUCHAN", "category": "sugars"},
+            {"normalized_name": "SAUCE PESTO", "brand": "BARILLA", "category": "sauces"},
         ]
         
         print(f"Running LLM-style tests...")
         for t in test_cases:
-            print(f"\nQuery: Name='{t['normalized_name']}', Brand='{t['brand']}'")
+            print(f"\nQuery: Name='{t['normalized_name']}', Brand='{t['brand']}', Category='{t['category']}'")
             matches = fuzzy_search_from_llm(t, limit=1)
             if matches:
                  m = matches[0]
