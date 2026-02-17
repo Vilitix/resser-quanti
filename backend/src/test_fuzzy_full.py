@@ -1,5 +1,5 @@
 import json
-from fuzzy_search import fuzzy_search_from_llm
+from fuzzy_searchv2 import fuzzy_search_from_llm
 
 data = {
   "items": [
@@ -127,12 +127,168 @@ data = {
   "chain": "auchan"
 }
 
+data2= {
+  "items": [
+    {
+      "raw_line": "ALPINA SAVOIE, CROZETS NAT, 400G",
+      "normalized_name": "Crozets nature",
+      "brand": "Alpina",
+      "quantity": 2
+    },
+    {
+      "raw_line": "BARILLA, FUSILLI, 500G",
+      "normalized_name": "Fusilli",
+      "brand": "Barilla",
+      "quantity": 1
+    },
+    {
+      "raw_line": "BARILLA, SCE PESTO ROSSO, 200G",
+      "normalized_name": "Sauce pesto rouge",
+      "brand": "Barilla",
+      "quantity": 2
+    },
+    {
+      "raw_line": "E.D'OR, PAIN SPE SAND.7C, 550G",
+      "normalized_name": "Pain spécial sandwich",
+      "brand": "E. D'Or",
+      "quantity": 1
+    },
+    {
+      "raw_line": "COUNTRY CRISP, 3 BAIES, 550G",
+      "normalized_name": "Crisp aux 3 baies",
+      "brand": "Country Crisp",
+      "quantity": 1
+    },
+    {
+      "raw_line": "BEURRE DOUX MONTFLEURI PLQ 250G",
+      "normalized_name": "Beurre doux Montfleuri",
+      "brand": "null",
+      "quantity": 2
+    },
+    {
+      "raw_line": "DELILIGHT FR.BLC NAT., 1KG",
+      "normalized_name": "Fromage blanc nature",
+      "brand": "Delilight",
+      "quantity": 1
+    },
+    {
+      "raw_line": "DEL., YRT PV NATURE, 4X125G",
+      "normalized_name": "Yaourt nature",
+      "brand": "Delilight",
+      "quantity": 1
+    },
+    {
+      "raw_line": "GU CHEESECAKE FRAISE 2X87G",
+      "normalized_name": "Cheesecake fraise",
+      "brand": "null",
+      "quantity": 2
+    },
+    {
+      "raw_line": "REBLOCHON SAVOIE FRUITIER AOP",
+      "normalized_name": "Reblochon fruité AOP",
+      "brand": "null",
+      "quantity": 1
+    },
+    {
+      "raw_line": "BAGUETTE SESAME",
+      "normalized_name": "Baguette aux graines de sésame",
+      "brand": "null",
+      "quantity": 1
+    },
+    {
+      "raw_line": "* BANANE",
+      "normalized_name": "Banane",
+      "brand": "null",
+      "quantity": 1
+    },
+    {
+      "raw_line": "LANNE",
+      "normalized_name": "Lanne (poireau)",
+      "brand": "null",
+      "quantity": 1
+    },
+    {
+      "raw_line": "* POIREAU",
+      "normalized_name": "Poireau",
+      "brand": "null",
+      "quantity": 1
+    },
+    {
+      "raw_line": "* POMME PINK LADY",
+      "normalized_name": "Pomme Pink Lady",
+      "brand": "null",
+      "quantity": 1
+    },
+    {
+      "raw_line": "* TOMATE GRAPPE",
+      "normalized_name": "Tomate cerise",
+      "brand": "null",
+      "quantity": 1
+    },
+    {
+      "raw_line": "* POMME DE TERRE GRENAILLE JAZZY",
+      "normalized_name": "Pomme de terre grenaille Jazzy",
+      "brand": "null",
+      "quantity": 1
+    },
+    {
+      "raw_line": "* PDT VAPEUR PDF 2KG",
+      "normalized_name": "Pomme de terre vapeur",
+      "brand": "null",
+      "quantity": 1
+    },
+    {
+      "raw_line": "* COURGE BUTTERNUT BIO VILLAGE",
+      "normalized_name": "Courge butternut biologique",
+      "brand": "null",
+      "quantity": 1
+    },
+    {
+      "raw_line": "HERTA, LARDONS-25% SEL,150G",
+      "normalized_name": "Lardons 25% sel",
+      "brand": "Herta",
+      "quantity": 2
+    },
+    {
+      "raw_line": "T.BLANC PATE FEUILLETEE 230G",
+      "normalized_name": "Pâte feuilletée",
+      "brand": "T.Blanc",
+      "quantity": 1
+    },
+    {
+      "raw_line": "DODU CORDON BLEU POULET 400G",
+      "normalized_name": "Poulet cordon bleu",
+      "brand": "Dodu",
+      "quantity": 1
+    },
+    {
+      "raw_line": "ALPINA SAVOIE, CROZETS NAT, (X2) 1.44",
+      "normalized_name": "Crozets nature",
+      "brand": "Alpina",
+      "quantity": 2
+    },
+    {
+      "raw_line": "Lot LOT BRII 2M60PCT DESSERT GU 1.72",
+      "normalized_name": "Dessert gourmand",
+      "brand": "null",
+      "quantity": 1
+    },
+    {
+      "raw_line": "GU CHEESECAKE FRAISE 2X8 (X2)",
+      "normalized_name": "Cheesecake fraise",
+      "brand": "null",
+      "quantity": 4
+    }
+  ],
+  "chain": "leclerc"
+}
+
 def run_test():
-    print(f"Running Fuzzy Search Test on {len(data['items'])} items...\n")
+    print(f"Running Fuzzy Search Test on {len(data2['items'])} items...\n")
     
     found_count = 0
     
-    for item in data["items"]:
+    for item in data2["items"]:
         print(f"Input: Name='{item['normalized_name']}', Brand='{item['brand']}'")
         
         matches = fuzzy_search_from_llm(item, limit=1)
@@ -146,7 +302,7 @@ def run_test():
             print("No match found")
         print("-" * 40)
         
-    print(f"\nTest Complete. Found {found_count}/{len(data['items'])} items.")
+    print(f"\nTest Complete. Found {found_count}/{len(data2['items'])} items.")
 
 if __name__ == "__main__":
     run_test()
