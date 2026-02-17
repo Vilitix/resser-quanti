@@ -42,5 +42,9 @@ ABBREVIATIONS = {
     "GEN": "Générique",
     "BIO": "Biologique",
     "BR.": "Branche",
-    "FAMIL.": "Familial"
+    "FAMIL.": "Familial",
+    "FR.BLC": "Fromage Blanc",
+    "NAT." : "Nature",
+    "YRT": "Yaourt",
+    "T.Blanc" : "Tablier Blanc",
 }
