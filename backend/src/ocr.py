@@ -125,6 +125,7 @@ def run_ocr_on_image(image_path: str) -> str:
         output_ids = model.generate(
             **inputs, 
             max_new_tokens=1024,
+            do_sample=False,
             stopping_criteria=StoppingCriteriaList([stopping_criteria])
         )
         

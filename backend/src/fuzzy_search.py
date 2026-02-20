@@ -56,16 +56,35 @@ def _find_candidates(collection, query_words, brand_hint=None, limit_count=100):
             "_keywords": {"$all": query_words}
         }, limit_count)
         
-        # 0.2: Brand + Any meaningful words
+        # 0.2: Brand + Any meaningful words (with minimal fuzziness for plurals)
         # Filter out words that are part of the brand itself to ensure we match the product name
         safe_words = [w for w in query_words if w not in brand_hint]
         if not safe_words: 
             safe_words = query_words
             
         if len(candidates) < limit_count and safe_words:
-             add_candidates({
+            # Create regex for safe words to handle simple plurals
+            regex_safe_words = []
+            for w in safe_words:
+                if len(w) > 3:
+                     # Allow singular/plural flexibility (e.g. epinards -> epinard?)
+                     base = w[:-1] if w.endswith('s') else w
+                     regex_safe_words.append(re.compile(f"^{re.escape(base)}s?$", re.IGNORECASE))
+                else:
+                     regex_safe_words.append(w)
+            
+            # Since we can't easily do "$in" with regex list in one go reliably across all mongo versions for array fields without $elemMatch structure complexity,
+            # Let's try explicit variants directly in the list
+            expanded_safe_words = []
+            for w in safe_words:
+                expanded_safe_words.append(w)
+                if len(w) > 3:
+                    if w.endswith('s'): expanded_safe_words.append(w[:-1])
+                    else: expanded_safe_words.append(w + 's')
+            
+            add_candidates({
                 "brands": brand_regex,
-                "_keywords": {"$in": safe_words}
+                "_keywords": {"$in": expanded_safe_words}
             }, limit_count)
 
     # Tier 1: Match ALL query words in _keywords (Highest precision for non-brand focused)
@@ -96,69 +115,85 @@ def _find_candidates(collection, query_words, brand_hint=None, limit_count=100):
             
     return candidates
 
-def _score_candidate(doc, full_query_norm, query_words, brand_norm_hint=None):
+def _score_candidate(doc, query_name_norm, query_words, brand_norm_hint=None):
     name_fr = doc.get("product_name_fr") or ""
     name_en = doc.get("product_name") or ""
     brand = doc.get("brands") or ""
     
-    # Combine brand and name into a single "identity" string for holistic matching
-    fullname = f"{brand} {name_fr if name_fr else name_en}".strip()
-    fullname_norm = normalize_str(fullname)
+    # Normalize product name
+    prod_name_norm = normalize_str(name_fr if name_fr else name_en)
+    doc_brand_norm = normalize_str(brand)
+
+    # 1. Name Similarity (Primary)
+    # Compare the query Name (without brand) against the Product Name (without brand)
+    sim_score = SequenceMatcher(None, query_name_norm, prod_name_norm).ratio()
     
-    # 1. Holistic similarity (Primary score)
-    sim_score = SequenceMatcher(None, full_query_norm, fullname_norm).ratio()
-    
-    # 2. Word presence bonus
+    # 2. Word presence bonus (Focus on name words)
     words_hit = 0
     keywords = doc.get("_keywords", [])
     
-    for w in query_words:
+    # Filter out brand words from query_words for this check to avoid double counting brand matches
+    name_query_words = [w for w in query_words if w not in (brand_norm_hint or "")]
+    if not name_query_words:
+        name_query_words = query_words
+
+    for w in name_query_words:
         variants = [w]
         if w.endswith('s') and len(w) > 3: variants.append(w[:-1])
         elif not w.endswith('s') and len(w) > 3: variants.append(w + 's')
         
-        if any(v in fullname_norm or v in keywords for v in variants):
+        # Check if word is in the PRODUCT NAME or keywords (exclude brand field from here implicitly)
+        if any(v in prod_name_norm or v in keywords for v in variants):
             words_hit += 1
                 
-    coverage = words_hit / len(query_words) if query_words else 0
+    coverage = words_hit / len(name_query_words) if name_query_words else 0
     
-    # 3. Exact containment bonus
-    query_clean = " ".join(query_words)
-    contains_bonus = 0.2 if query_clean in fullname_norm or fullname_norm in query_clean else 0
+    # 3. Exact containment bonus (Name only)
+    query_clean = " ".join(name_query_words)
+    contains_bonus = 0.2 if (query_clean and (query_clean in prod_name_norm or prod_name_norm in query_clean)) else 0
     
-    # 4. Brand Specific Bonus (Smart Brand Usage)
-    brand_bonus = 0.0
+    # 4. Brand Match (Separate Factor)
+    brand_score = 0.0
+    if brand_norm_hint and doc_brand_norm:
+        if brand_norm_hint == doc_brand_norm:
+            brand_score = 1.0
+        elif brand_norm_hint in doc_brand_norm or doc_brand_norm in brand_norm_hint:
+            brand_score = 0.8
+        else:
+            brand_score = SequenceMatcher(None, brand_norm_hint, doc_brand_norm).ratio()
+            if brand_score < 0.6: brand_score = 0.0 # Threshold for noise
+            
+    # 5. Combined Score Logic
+    # If Brand was provided, it splits the weight. If not, Name is 100%.
+    
     if brand_norm_hint:
-        # Check if the document's BRAND field matches the provided brand hint
-        doc_brand_norm = normalize_str(brand)
+        # Heavily penalize if Name doesn't match, even if Brand does.
+        # Structure: 60% Name Sim, 20% Name Coverage, 20% Brand Match
+        # BUT: If Name Sim is very low (< 0.2), Brand shouldn't save it (unless it's a generic product case?)
         
-        # Check for inclusion
-        if brand_norm_hint in doc_brand_norm or doc_brand_norm in brand_norm_hint:
-             brand_bonus = 0.20
+        final_score = (
+            (sim_score * 0.5) + 
+            (coverage * 0.2) + 
+            (contains_bonus * 0.1) +
+            (brand_score * 0.2)
+        )
         
-        # Check for strong similarity
-        if doc_brand_norm and SequenceMatcher(None, brand_norm_hint, doc_brand_norm).ratio() > 0.8:
-            brand_bonus = 0.30
+        # Penalty: If name similarity is trash, tank the score.
+        if sim_score < 0.2:
+            final_score *= 0.5
+            
+    else:
+        # Classic single string search (User didn't provide separate Name/Brand)
+        # Revert to holistic? No, because we separated query_name_norm.
+        # Assuming query_name_norm IS the full string here.
+        final_score = (sim_score * 0.7) + (coverage * 0.2) + (contains_bonus * 0.1)
 
-    # 5. Length Penalty
-    len_ratio = min(len(full_query_norm), len(fullname_norm)) / max(len(full_query_norm), len(fullname_norm))
-    penalty = 1.0 - (0.25 * (1.0 - len_ratio) * (1.1 - coverage))
-    
-    # Final weighted score
-    final_score = (
-        (sim_score * 0.6) + 
-        (coverage * 0.1) + 
-        (contains_bonus * 0.1) +
-        (brand_bonus) 
-    ) * penalty
-    
     return {
         "score": min(1.0, final_score),
         "details": {
-            "sim": round(sim_score, 2),
+            "name_sim": round(sim_score, 2),
             "cov": round(coverage, 2),
-            "brand_bonus": round(brand_bonus, 2),
-            "penalty": round(penalty, 2)
+            "brand_score": round(brand_score if brand_norm_hint else 0, 2),
         }
     }
 
@@ -177,25 +212,24 @@ def _search_core(query_str, brand_hint=None, limit=5):
         return []
         
     normalized_brand = normalize_str(brand_hint) if brand_hint else ""
+    query_name_norm = normalize_str(query_str) # Just the name part
+    
+    # Full string for candidate generation (still useful to find matches)
     full_query_str = f"{brand_hint} {query_str}".strip()
     full_query_norm = normalize_str(full_query_str)
     
-    # Generate search words
-    words = [w for w in full_query_norm.split() if len(w) > 3]
-    if not words:
-        words = [w for w in full_query_norm.split() if len(w) > 1]
-    if not words:
-        words = full_query_norm.split()
+    # Generate search words from the FULL query to find candidates
+    all_words = [w for w in full_query_norm.split() if len(w) > 2]
     
-    query_words = words
-
     # 1. Find Candidates
-    candidates = _find_candidates(collection, query_words, brand_hint=normalized_brand, limit_count=100)
+    candidates = _find_candidates(collection, all_words, brand_hint=normalized_brand, limit_count=100)
 
     # 2. Rank Candidates
     results = []
     for doc in candidates:
-        scoring = _score_candidate(doc, full_query_norm, query_words, brand_norm_hint=normalized_brand)
+        # CRITICAL: Pass 'query_name_norm' (just name) and 'normalized_brand' separately
+        # 'all_words' contains everything, so scoring needs to be careful (handled inside).
+        scoring = _score_candidate(doc, query_name_norm, all_words, brand_norm_hint=normalized_brand)
         
         results.append({
             "code": doc.get("code", ""),

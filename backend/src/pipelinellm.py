@@ -139,7 +139,7 @@ TA TACHE :
    RAW_LINE | NORMALIZED_NAME | BRAND | QUANTITY
 
    - RAW_LINE : Le texte original de la ligne (sans les suggestions).
-   - NORMALIZED_NAME : Le nom du produit normalisé en français clair.
+   - NORMALIZED_NAME : Le nom du produit normalisé avec les abréviations résolues (laisse le poids/quantité).
      * UTILISE les suggestions pour résoudre les abréviations.
      * Supprime la marque du nom.
    - BRAND : La marque du produit (ou 'None' si inconnue).

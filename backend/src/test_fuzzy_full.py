@@ -1,5 +1,5 @@
 import json
-from fuzzy_searchv2 import fuzzy_search_from_llm
+from fuzzy_search import fuzzy_search_from_llm
 
 data = {
   "items": [
@@ -143,7 +143,7 @@ data2= {
     },
     {
       "raw_line": "BARILLA, SCE PESTO ROSSO, 200G",
-      "normalized_name": "Sauce pesto rouge",
+      "normalized_name": "Sauce pesto rosso",
       "brand": "Barilla",
       "quantity": 2
     },
