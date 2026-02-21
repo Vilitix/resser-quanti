@@ -97,57 +97,43 @@ async def upload_file(file: UploadFile = File(...)):
                 # Convert simple strings to the object format expected by enrichment
                 extracted_items = []
                 for item_name in raw_items:
-                    extracted_items.append({
-                        "raw_line": item_name,
-                        "normalized_name": item_name,
-                        "brand": None,
-                        "quantity": 1
-                    })
+                    extracted_items.append(pipelinellm.ReceiptItem(
+                        raw_line=item_name,
+                        normalized_name=item_name,
+                        brand=None,
+                        quantity=1
+                    ))
             
             extract_duration = time.time() - t_extract_start
             yield json.dumps({"type": "log", "message": f"Extraction terminée en {extract_duration:.2f}s. {len(extracted_items)} articles identifiés."}) + "\n"
 
             # 3. Enrichment Step (Mapping Table + Fuzzy + Plastic)
             yield json.dumps({"type": "log", "message": "3/3 Recherche des informations produits..."}) + "\n"
-            enriched_items = []
             
             for index, item in enumerate(extracted_items):
-                raw_name = item.get("raw_line")
-                norm_name = item.get("normalized_name")
-                
-                # Check Mapping Table first (using raw name as per dictionary structure)
-                barcode = dictionnary_ticket.is_in_table(mapping_table, raw_name, chain)
-                
-                enrichment = {
-                    "raw_line": raw_name,
-                    "ocr_name": norm_name,
-                    "brand": item.get("brand"),
-                    "quantity": item.get("quantity", 1),
-                    "db_name": None,
-                    "code": barcode,
-                    "plastic_info": None,
-                    "source": "mapping" if barcode else "fuzzy"
-                }
-                
+                # 1. Barcode Lookup
+                barcode = dictionnary_ticket.is_in_table(mapping_table, item.raw_line, chain)
                 if not barcode:
-                    # Fuzzy Search - Use LLM extracted info (Name + Brand)
                     matches = fuzzy_search.fuzzy_search_from_llm(item, limit=1)
                     if matches:
-                        enrichment["code"] = matches[0].get("code")
-
-                if enrichment["code"]:
-                    info = dbtoplastic.get_plastic_info(enrichment["code"])
-                    if "error" not in info:
-                        enrichment["plastic_info"] = info
-                        enrichment["db_name"] = info.get("product_name")
+                        barcode = matches[0].get("code")
+                        item.db_name = matches[0].get("product_name_fr") or matches[0].get("product_name")
                 
-                enriched_items.append(enrichment)
-                yield json.dumps({"type": "log", "message": f"[{index+1}/{len(extracted_items)}] {norm_name} traité."}) + "\n"
+                item.barcode = barcode
+
+                # 2. Plastic Info Lookup
+                if item.barcode:
+                    info = dbtoplastic.get_plastic_info(item.barcode)
+                    if "error" not in info:
+                        item.plastic_info = info
+                        item.db_name = info.get("product_name") or item.db_name
+                
+                yield json.dumps({"type": "log", "message": f"[{index+1}/{len(extracted_items)}] {item.normalized_name} traité."}) + "\n"
 
             # Final Result
             final_result = {
                 "chain": chain,
-                "items": enriched_items,
+                "items": [item.to_dict() for item in extracted_items],
                 "stats": {
                     "ocr_duration": ocr_duration,
                     "extraction_duration": extract_duration,

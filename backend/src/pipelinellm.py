@@ -8,6 +8,8 @@ import re
 import json
 import os
 import time
+from dataclasses import dataclass, asdict
+from typing import List, Optional, Dict, Any
 from abbreviations import ABBREVIATIONS
 
 # --- Configuration Parameters (Override via ENV for Docker) ---
@@ -16,6 +18,21 @@ CONTEXT_WINDOW = int(os.getenv("LLM_CONTEXT_WINDOW", "10000"))
 TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.9"))
 N_GPU_LAYERS = int(os.getenv("LLM_N_GPU_LAYERS", "-1"))  # -1 to offload all layers to GPU
 # --------------------------------
+
+@dataclass
+class ReceiptItem:
+    raw_line: str
+    normalized_name: str
+    brand: Optional[str] = None
+    quantity: int = 1
+    
+    # Enrichment fields
+    barcode: Optional[str] = None
+    db_name: Optional[str] = None
+    plastic_info: Optional[Dict[str, Any]] = None
+
+    def to_dict(self):
+        return asdict(self)
 
 # Singleton for LLM to avoid reloading in the server
 _llm_instance = None
@@ -190,12 +207,12 @@ AUCHAN SUCRE BLANC .. 1,67 | Sucre blanc | Auchan | 1
             except ValueError:
                 quantity = 1
                 
-            items.append({
-                "raw_line": raw_line,
-                "normalized_name": norm_name,
-                "brand": brand,
-                "quantity": quantity
-            })
+            items.append(ReceiptItem(
+                raw_line=raw_line,
+                normalized_name=norm_name,
+                brand=brand,
+                quantity=quantity
+            ))
             
         return {"items": items}
 

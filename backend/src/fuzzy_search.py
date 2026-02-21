@@ -251,17 +251,21 @@ def fuzzy_find_product(query_str, limit=5):
     """
     return _search_core(query_str, limit=limit)
 
-def fuzzy_search_from_llm(llm_item_json, limit=5):
+def fuzzy_search_from_llm(llm_item, limit=5):
     """
     Search using output from PipelineLLM.
-    Expects json like:
+    Expects either a ReceiptItem object or a json like:
     {
        "normalized_name": "...",
        "brand": "..."
     }
     """
-    name = llm_item_json.get("normalized_name", "")
-    brand = llm_item_json.get("brand", "")
+    if hasattr(llm_item, "normalized_name"):
+        name = getattr(llm_item, "normalized_name", "")
+        brand = getattr(llm_item, "brand", "")
+    else:
+        name = llm_item.get("normalized_name", "")
+        brand = llm_item.get("brand", "")
     
     # If using LLM Item, we treat name and brand as distinctly useful hints
     return _search_core(name, brand_hint=brand, limit=limit)
