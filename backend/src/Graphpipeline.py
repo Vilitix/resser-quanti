@@ -127,7 +127,12 @@ def clean_post_llm_node(state: GraphState) -> Dict[str, Any]:
     items = state.get("items", [])
     for item in items:
         # Strip leading symbols like '*' or dots that LLM might leave
-        item.normalized_name = re.sub(r'^[\*\.\-\s]+', '', item.normalized_name).strip()
+        name = re.sub(r'^[\*\.\-\s]+', '', item.normalized_name).strip()
+        # Remove commas and parentheses as requested
+        name = name.replace(',', '').replace('(', '').replace(')', '')
+        # Clean double spaces that might result from removals
+        item.normalized_name = re.sub(r'\s+', ' ', name).strip()
+        
         if item.brand:
             item.brand = item.brand.strip()
             
