@@ -3,12 +3,18 @@ set -e
 
 echo "Restoring database from /mongo_dump/off_slim.gz..."
 
-# Check if the dump exists
+# Restore OFF Slim
 if [ -f "/mongo_dump/off_slim.gz" ]; then
-    # Restore the gzip archive
-    # Assuming the archive was created with mongodump --archive --gzip
+    echo "Restoring OFF slim..."
     mongorestore --gzip --archive=/mongo_dump/off_slim.gz
-    echo "Restore complete."
 else
-    echo "Dump file /mongo_dump/off_slim.gz not found!"
+    echo "OFF dump not found!"
+fi
+
+# Restore Brands DB
+if [ -f "/mongo_dump/brands_db.gz" ]; then
+    echo "Restoring Brands DB..."
+    mongorestore --gzip --archive=/mongo_dump/brands_db.gz
+else
+    echo "Brands DB dump not found!"
 fi

@@ -8,3 +8,16 @@
 -improve time of computation try tiny llm ... make benchmarks
 - make something to update off db plastic informations (the one we have in local)
 - make cleanocr that clean useless line well known in receipts (like total, tva, date, etc)
+- run tests to solidify the code
+- improve langgraph graph (refactor pipeline ... )
+- do a Brand db 
+- take out llm for brand finding and abreviations
+
+db.products.aggregate([
+  {$match: {brands: {$exists: true, $ne: null}}},
+  {$unwind: "$brands"},
+  {$group: {_id: "$brands", count: {$sum: 1}}},
+  {$match: {count: {$gte: 10}}},
+  {$project: {name: "$_id", count: 1, _id: 0}},
+  {$merge: {db: "brands_db", coll: "brands"}}
+]).toArray()

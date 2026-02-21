@@ -38,3 +38,7 @@ This document outlines the architectural choices and optimizations implemented t
 
 - **Dockerization**: The entire stack is containerized. 
 - **GPU Passthrough**: Supported via `nvidia-container-toolkit` for high-speed processing, while remaining fully functional in "CPU-only" mode for standard server deployments.
+
+
+create brand db from open food fact unique products to give simplify brand detection and reduce llm burden 
+whole pipeline in a langgraph

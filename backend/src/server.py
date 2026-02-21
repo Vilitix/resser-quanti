@@ -12,7 +12,6 @@ import Graphpipeline
 import dictionnary_ticket
 import ocr
 import pipelinellm
-import dbtoplastic
 
 app = FastAPI(title="RESSER Quanti API")
 

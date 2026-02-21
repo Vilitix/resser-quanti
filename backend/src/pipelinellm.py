@@ -164,22 +164,18 @@ Certaines lignes contiennent des "Suggestions" (ex: {Suggestions: PDT -> Pomme d
 
 TA TACHE :
 1. Identifie TOUTES les lignes correspondant à des achats de produits.
-   - INCLUS les articles listés dans les sections "Articles avec Remice", "Promotions" ou similaires.
    - Ignore les dates, les totaux globaux (Total, TVA), les paiements et les vendeurs.
 2. Pour chaque produit, génère UNE SEULE ligne de sortie avec les informations suivantes séparées par des pipes '|' :
-   RAW_LINE | NORMALIZED_NAME | BRAND | QUANTITY
+   RAW_LINE | NORMALIZED_NAME | QUANTITY
 
    - RAW_LINE : Le texte original de la ligne (sans les suggestions).
    - NORMALIZED_NAME : Le nom du produit normalisé avec les abréviations résolues (laisse le poids/quantité).
      * UTILISE les suggestions pour résoudre les abréviations.
-     * Supprime la marque du nom.
-   - BRAND : La marque du produit (ou 'None' si inconnue).
    - QUANTITY : La quantité (nombre int, défaut 1).
 
 Exemple de sortie :
-AUCHAN SUCRE BLANC .. 1,67 | Sucre blanc | Auchan | 1
-*BARILLA COQUILLETT.. | Coquillettes | Barilla | 1
-*KLEENEX NOUV FAMIL.. | Mouchoirs | Kleenex | 2
+AUCHAN SUCRE BLANC .. 1,67 | Sucre blanc | 1
+*BARILLA COQUILLETT.. | Coquillettes | 1
 """
 
     try:
@@ -206,25 +202,25 @@ AUCHAN SUCRE BLANC .. 1,67 | Sucre blanc | Auchan | 1
             
             parts = [p.strip() for p in line.split('|')]
             
-            # Ensure we have enough parts, fill with safe defaults if truncated
-            while len(parts) < 4:
-                parts.append("None")
-            
+            # Expected format: RAW | NORM | QTY
+            if len(parts) < 2: continue
+
             raw_line = parts[0]
             norm_name = parts[1]
-            brand = parts[2] if parts[2].lower() not in ["none", "null", ""] else None
             
             # Parse Quantity
-            try:
-                qty_str = parts[3].lower().replace('x', '').strip()
-                quantity = int(float(qty_str)) if qty_str and qty_str != "none" else 1
-            except ValueError:
-                quantity = 1
+            quantity = 1
+            if len(parts) >= 3:
+                try:
+                    qty_str = parts[2].lower().replace('x', '').strip()
+                    quantity = int(float(qty_str)) if qty_str and qty_str != "none" else 1
+                except ValueError:
+                    quantity = 1
                 
             items.append(ReceiptItem(
                 raw_line=raw_line,
                 normalized_name=norm_name,
-                brand=brand,
+                brand=None, # Brand detection node will handle this
                 quantity=quantity
             ))
             

@@ -1,6 +1,7 @@
 import os
 import time
 import json
+import re
 from typing import TypedDict, List, Optional, Dict, Any
 from langgraph.graph import StateGraph, END
 
@@ -13,6 +14,7 @@ import fuzzy_search
 import dbtoplastic
 import dictionnary_ticket
 import image_to_plastic
+import brand_lookup # New module for DB brands
 
 # 1. Define the Graph State
 class GraphState(TypedDict):
@@ -53,7 +55,7 @@ def clean_ocr_node(state: GraphState) -> Dict[str, Any]:
         return {"error": f"Clean OCR Error: {str(e)}"}
 
 def extraction_node(state: GraphState) -> Dict[str, Any]:
-    """Extracts items AND performs immediate barcode lookup for known items."""
+    """Pure Extraction Node (Keep LLM as is)."""
     print("--- [NODE: EXTRACTION & LOOKUP] ---")
     t0 = time.time()
     ocr_text = state.get("ocr_text")
@@ -73,7 +75,7 @@ def extraction_node(state: GraphState) -> Dict[str, Any]:
                 for it in old_result.get("items", [])
             ]
         
-        # Immediate Barcode Lookup (Add back lookup to extract)
+        # Immediate Barcode Lookup
         mapping_table = dictionnary_ticket.load_from_csv()
         for item in items:
             barcode = dictionnary_ticket.is_in_table(mapping_table, item.raw_line, chain)
@@ -89,12 +91,43 @@ def extraction_node(state: GraphState) -> Dict[str, Any]:
     except Exception as e:
         return {"error": f"Extraction Error: {str(e)}"}
 
+def brand_detection_node(state: GraphState) -> Dict[str, Any]:
+    """New Node: Detects brands from the brands_db.brands_unique collection."""
+    print("--- [NODE: BRAND DETECTION (DB)] ---")
+    t0 = time.time()
+    items = state.get("items", [])
+    
+    # Initialize brand lookup (Singleton)
+    lookup = brand_lookup.BrandLookup.get_instance()
+    
+    for item in items:
+        # If LLM didn't find a brand, check our database
+        if not item.brand or item.brand.lower() == "none":
+            # Search in normalized_name first (as it's been cleaned post-llm)
+            # but fallback to raw_line if nothing found
+            found_brand = lookup.find_brand_in_text(item.normalized_name)
+            if not found_brand:
+                found_brand = lookup.find_brand_in_text(item.raw_line)
+                
+            if found_brand:
+                item.brand = found_brand.upper()
+                # Clean the brand name from the displayed item name
+                # We use a case-insensitive regex for more robust cleaning
+                pattern = re.compile(rf'\b{re.escape(found_brand)}\b', re.IGNORECASE)
+                item.normalized_name = pattern.sub('', item.normalized_name).replace('  ', ' ').strip()
+    
+    return {
+        "items": items,
+        "stats": {**state.get("stats", {}), "brand_detection_duration": round(time.time() - t0, 2)}
+    }
+
 def clean_post_llm_node(state: GraphState) -> Dict[str, Any]:
     print("--- [NODE: CLEAN POST LLM] ---")
     t0 = time.time()
     items = state.get("items", [])
     for item in items:
-        item.normalized_name = item.normalized_name.strip()
+        # Strip leading symbols like '*' or dots that LLM might leave
+        item.normalized_name = re.sub(r'^[\*\.\-\s]+', '', item.normalized_name).strip()
         if item.brand:
             item.brand = item.brand.strip()
             
@@ -139,9 +172,6 @@ def get_plastic_info_node(state: GraphState) -> Dict[str, Any]:
 def image_to_plastic_node(state: GraphState) -> Dict[str, Any]:
     print("--- [NODE: IMAGE TO PLASTIC] ---")
     t0 = time.time()
-    # Placeholder for YOLO / CV logic
-    # result = image_to_plastic.image_to_plastic(state["path"])
-    
     return {
         "stats": {**state.get("stats", {}), "image_to_plastic_duration": round(time.time() - t0, 2)}
     }
@@ -153,22 +183,10 @@ def check_ocr_success(state: GraphState):
     return "clean"
 
 def check_needed_fuzzy(state: GraphState):
-    """
-    Conditional edge: If all items have a barcode, skip fuzzy search.
-    """
     items = state.get("items", [])
-    if not items:
-        return "fuzzy" # Fallback if empty
-        
-    # Check if any barcode is missing
+    if not items: return "fuzzy"
     all_found = all(item.barcode is not None for item in items)
-    
-    if all_found:
-        print("ALL barcodes found in CSV mapping. Skipping fuzzy search.")
-        return "plastic"
-    else:
-        print(f"Some barcodes missing. Proceeding to fuzzy search.")
-        return "fuzzy"
+    return "plastic" if all_found else "fuzzy"
 
 # 4. Construct the Graph
 
@@ -177,6 +195,7 @@ workflow = StateGraph(GraphState)
 workflow.add_node("ocr", ocr_node)
 workflow.add_node("clean", clean_ocr_node)
 workflow.add_node("extract", extraction_node)
+workflow.add_node("brand_detection", brand_detection_node) # Target Node from instruction
 workflow.add_node("clean_post_llm", clean_post_llm_node)
 workflow.add_node("fuzzy_enrich", fuzzy_enrichment_node)
 workflow.add_node("get_plastic_info", get_plastic_info_node)
@@ -187,10 +206,11 @@ workflow.set_entry_point("ocr")
 workflow.add_conditional_edges("ocr", check_ocr_success, {"clean": "clean", END: END})
 workflow.add_edge("clean", "extract")
 workflow.add_edge("extract", "clean_post_llm")
+workflow.add_edge("clean_post_llm", "brand_detection")
 
-# Conditional Edge from post-llm clean to Plastic or Fuzzy
+# Conditional Edge from Brand Detection to Plastic or Fuzzy
 workflow.add_conditional_edges(
-    "clean_post_llm",
+    "brand_detection",
     check_needed_fuzzy,
     {
         "fuzzy": "fuzzy_enrich",
@@ -216,24 +236,8 @@ def run_receipt_pipeline(file_path: str, use_llm: bool = True):
         "error": None,
         "use_llm": use_llm
     }
-    
     final_state = app_graph.invoke(initial_state)
-    
-    if "stats" in final_state:
-        final_state["stats"]["total_duration"] = round(time.time() - initial_state["stats"]["start_time"], 2)
-        
     return final_state
 
 if __name__ == "__main__":
-    test_file = os.path.join(os.path.dirname(__file__), "../data/data/receiptauchan.jpg")
-    if os.path.exists(test_file):
-        print(f"Running pipeline on {test_file}...")
-        results = run_receipt_pipeline(test_file)
-        if results.get("error"):
-            print(f"FAILED: {results['error']}")
-        else:
-            print(f"SUCCESS! Found {len(results['items'])} items.")
-            for item in results["items"][:3]:
-                print(f"- {item.normalized_name} | Barcode: {item.barcode} | Plastic: {bool(item.plastic_info)}")
-    else:
-        print("Template ready.")
+    print("Graph Ready.")
