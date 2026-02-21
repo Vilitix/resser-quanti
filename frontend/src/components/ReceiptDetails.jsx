@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Check, X, ShoppingBag, Store, Info, Package, Scale, ChevronRight, Database, Camera, ArrowLeft } from 'lucide-react';
 import BarcodeScanner from './BarcodeScanner';
 
-export default function ReceiptDetails({ data }) {
+export default function ReceiptDetails({ data, onUpdateItem }) {
     const [selectedId, setSelectedId] = useState(null);
     const [confirmedItems, setConfirmedItems] = useState({}); // { index: 'confirmed' | 'rejected' }
 
@@ -23,6 +23,10 @@ export default function ReceiptDetails({ data }) {
             const apiUrl = `/api/mapping/confirm?item_name=${encodeURIComponent(item.ocr_name)}&chain=${encodeURIComponent(chain)}&barcode=${encodeURIComponent(barcodeToSave)}`;
             const response = await fetch(apiUrl, { method: 'POST' });
             if (response.ok) {
+                const result = await response.json();
+                if (result.item_update && onUpdateItem) {
+                    onUpdateItem(index, result.item_update);
+                }
                 setConfirmedItems(prev => ({ ...prev, [index]: 'confirmed' }));
                 if (!skipReset) {
                     resetState();
@@ -148,8 +152,13 @@ export default function ReceiptDetails({ data }) {
                                             )}
                                         </div>
                                         {item.db_name && (
-                                            <span className="text-[10px] text-zinc-600 truncate opacity-70">
+                                            <span className="text-[10px] text-zinc-600 truncate opacity-70 block">
                                                 ID: {item.db_name}
+                                            </span>
+                                        )}
+                                        {item.raw_line && (
+                                            <span className="text-[10px] text-zinc-800 truncate italic block">
+                                                Ticket: {item.raw_line}
                                             </span>
                                         )}
                                     </div>

@@ -12,6 +12,7 @@ import extract_from_ocr
 import fuzzy_search
 import dbtoplastic
 import dictionnary_ticket
+import image_to_plastic
 
 # 1. Define the Graph State
 class GraphState(TypedDict):
@@ -78,6 +79,7 @@ def extraction_node(state: GraphState) -> Dict[str, Any]:
             barcode = dictionnary_ticket.is_in_table(mapping_table, item.raw_line, chain)
             if barcode:
                 item.barcode = barcode
+                item.source = "mapping"
         
         return {
             "items": items,
@@ -110,6 +112,7 @@ def fuzzy_enrichment_node(state: GraphState) -> Dict[str, Any]:
             matches = fuzzy_search.fuzzy_search_from_llm(item, limit=1)
             if matches:
                 item.barcode = matches[0].get("code")
+                item.source = "fuzzy"
                 item.db_name = matches[0].get("product_name_fr") or matches[0].get("product_name")
         
     return {
@@ -131,6 +134,16 @@ def get_plastic_info_node(state: GraphState) -> Dict[str, Any]:
     return {
         "items": items,
         "stats": {**state.get("stats", {}), "get_plastic_info_duration": round(time.time() - t0, 2)}
+    }
+
+def image_to_plastic_node(state: GraphState) -> Dict[str, Any]:
+    print("--- [NODE: IMAGE TO PLASTIC] ---")
+    t0 = time.time()
+    # Placeholder for YOLO / CV logic
+    # result = image_to_plastic.image_to_plastic(state["path"])
+    
+    return {
+        "stats": {**state.get("stats", {}), "image_to_plastic_duration": round(time.time() - t0, 2)}
     }
 
 # 3. Define Flow Logic
@@ -167,6 +180,7 @@ workflow.add_node("extract", extraction_node)
 workflow.add_node("clean_post_llm", clean_post_llm_node)
 workflow.add_node("fuzzy_enrich", fuzzy_enrichment_node)
 workflow.add_node("get_plastic_info", get_plastic_info_node)
+workflow.add_node("image_to_plastic", image_to_plastic_node)
 
 workflow.set_entry_point("ocr")
 
@@ -185,7 +199,8 @@ workflow.add_conditional_edges(
 )
 
 workflow.add_edge("fuzzy_enrich", "get_plastic_info")
-workflow.add_edge("get_plastic_info", END)
+workflow.add_edge("get_plastic_info", "image_to_plastic")
+workflow.add_edge("image_to_plastic", END)
 
 app_graph = workflow.compile()
 

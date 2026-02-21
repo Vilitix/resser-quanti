@@ -29,10 +29,24 @@ class ReceiptItem:
     # Enrichment fields
     barcode: Optional[str] = None
     db_name: Optional[str] = None
+    source: Optional[str] = None  # "mapping" or "fuzzy"
     plastic_info: Optional[Dict[str, Any]] = None
 
     def to_dict(self):
         return asdict(self)
+
+    def to_frontend_dict(self):
+        """Returns the shape expected by the React frontend (ReceiptDetails.jsx)."""
+        return {
+            "raw_line": self.raw_line,
+            "ocr_name": self.normalized_name,
+            "brand": self.brand,
+            "quantity": self.quantity,
+            "code": self.barcode,
+            "db_name": self.db_name,
+            "plastic_info": self.plastic_info,
+            "source": self.source or ("mapping" if self.barcode else "fuzzy")
+        }
 
 # Singleton for LLM to avoid reloading in the server
 _llm_instance = None
