@@ -29,34 +29,38 @@ class GraphState(TypedDict):
 # 2. Define the Nodes
 
 def ocr_node(state: GraphState) -> Dict[str, Any]:
-    print("--- [NODE: OCR] ---")
+    print("--- [NODE: OCR] ---", flush=True)
     t0 = time.time()
     try:
         ocr_text = ocr.get_ocr_text(state["path"])
+        print(f"OCR text acquired (length: {len(ocr_text)}). \n {ocr_text}\n", flush=True)
         return {
             "ocr_text": ocr_text,
             "stats": {**state.get("stats", {}), "ocr_duration": round(time.time() - t0, 2)}
         }
     except Exception as e:
+        print(f"OCR Error: {str(e)}", flush=True)
         return {"error": f"OCR Error: {str(e)}"}
 
 def clean_ocr_node(state: GraphState) -> Dict[str, Any]:
-    print("--- [NODE: CLEAN OCR] ---")
+    print("--- [NODE: CLEAN OCR] ---", flush=True)
     t0 = time.time()
     ocr_text = state.get("ocr_text")
     if not ocr_text: return {"error": "No OCR text found for cleaning"}
     try:
         cleaned_ocr_text = cleanocr.clean_ocr_text(ocr_text)
+        print(f"Cleaned OCR text (length: {len(cleaned_ocr_text)}). Snippet:\n{cleaned_ocr_text}...\n", flush=True)
         return {
             "ocr_text": cleaned_ocr_text,
             "stats": {**state.get("stats", {}), "clean_ocr_duration": round(time.time() - t0, 2)}
         }
     except Exception as e:
+        print(f"Clean OCR Error: {str(e)}", flush=True)
         return {"error": f"Clean OCR Error: {str(e)}"}
 
 def extraction_node(state: GraphState) -> Dict[str, Any]:
     """Pure Extraction Node (Keep LLM as is)."""
-    print("--- [NODE: EXTRACTION & LOOKUP] ---")
+    print("--- [NODE: EXTRACTION & LOOKUP] ---", flush=True)
     t0 = time.time()
     ocr_text = state.get("ocr_text")
     if not ocr_text: return {"error": "No OCR text found for extraction"}
@@ -66,6 +70,9 @@ def extraction_node(state: GraphState) -> Dict[str, Any]:
             llm_result = pipelinellm.extract_info_from_ticket(ocr_text)
             items = llm_result.get("items", [])
             chain = llm_result.get("chain", "unknown")
+            print(f"LLM Extraction Complete - Chain: {chain} - Found {len(items)} items.", flush=True)
+            if items:
+                print(f"Sample LLM item: {items[0]}", flush=True)
         else:
             old_result_str = extract_from_ocr.extract_to_json(ocr_text)
             old_result = json.loads(old_result_str)
@@ -74,6 +81,7 @@ def extraction_node(state: GraphState) -> Dict[str, Any]:
                 pipelinellm.ReceiptItem(raw_line=it, normalized_name=it)
                 for it in old_result.get("items", [])
             ]
+            print(f"Regex Extraction Complete - Chain: {chain} - Found {len(items)} items.", flush=True)
         
         # Immediate Barcode Lookup
         mapping_table = dictionnary_ticket.load_from_csv()
@@ -89,11 +97,12 @@ def extraction_node(state: GraphState) -> Dict[str, Any]:
             "stats": {**state.get("stats", {}), "extraction_duration": round(time.time() - t0, 2)}
         }
     except Exception as e:
+        print(f"Extraction Error: {str(e)}", flush=True)
         return {"error": f"Extraction Error: {str(e)}"}
 
 def brand_detection_node(state: GraphState) -> Dict[str, Any]:
     """New Node: Detects brands from the brands_db.brands_unique collection."""
-    print("--- [NODE: BRAND DETECTION (DB)] ---")
+    print("--- [NODE: BRAND DETECTION (DB)] ---", flush=True)
     t0 = time.time()
     items = state.get("items", [])
     
@@ -122,7 +131,7 @@ def brand_detection_node(state: GraphState) -> Dict[str, Any]:
     }
 
 def clean_post_llm_node(state: GraphState) -> Dict[str, Any]:
-    print("--- [NODE: CLEAN POST LLM] ---")
+    print("--- [NODE: CLEAN POST LLM] ---", flush=True)
     t0 = time.time()
     items = state.get("items", [])
     for item in items:
@@ -142,7 +151,7 @@ def clean_post_llm_node(state: GraphState) -> Dict[str, Any]:
     }
 
 def fuzzy_enrichment_node(state: GraphState) -> Dict[str, Any]:
-    print("--- [NODE: FUZZY ENRICHMENT] ---")
+    print("--- [NODE: FUZZY ENRICHMENT] ---", flush=True)
     t0 = time.time()
     items = state.get("items", [])
     for item in items:
@@ -159,7 +168,7 @@ def fuzzy_enrichment_node(state: GraphState) -> Dict[str, Any]:
     }
 
 def get_plastic_info_node(state: GraphState) -> Dict[str, Any]:
-    print("--- [NODE: GET PLASTIC INFO] ---")
+    print("--- [NODE: GET PLASTIC INFO] ---", flush=True)
     t0 = time.time()
     items = state.get("items", [])
     for item in items:
@@ -175,7 +184,7 @@ def get_plastic_info_node(state: GraphState) -> Dict[str, Any]:
     }
 
 def image_to_plastic_node(state: GraphState) -> Dict[str, Any]:
-    print("--- [NODE: IMAGE TO PLASTIC] ---")
+    print("--- [NODE: IMAGE TO PLASTIC] ---", flush=True)
     t0 = time.time()
     return {
         "stats": {**state.get("stats", {}), "image_to_plastic_duration": round(time.time() - t0, 2)}

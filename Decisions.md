@@ -42,3 +42,6 @@ This document outlines the architectural choices and optimizations implemented t
 
 create brand db from open food fact unique products to give simplify brand detection and reduce llm burden 
 whole pipeline in a langgraph
+
+
+TESSeract bad with putting lines together, we tried other parameters but it failed easy ocr same problem (it is only for very fast inference for scan item, like multi page pdf because light on is slow)

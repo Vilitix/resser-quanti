@@ -49,5 +49,6 @@ ABBREVIATIONS = {
     "YRT": "Yaourt",
     "T.Blanc" : "Tablier Blanc",
     "FLEURY" : "Fleury Michon",
-    "T.AILE" : "Taureau Ailé"
+    "T.AILE" : "Taureau Ailé",
+    "NRT" : "Nos Régions ont du Talent"
 }
