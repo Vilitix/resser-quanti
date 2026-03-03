@@ -50,5 +50,6 @@ ABBREVIATIONS = {
     "T.Blanc" : "Tablier Blanc",
     "FLEURY" : "Fleury Michon",
     "T.AILE" : "Taureau Ailé",
-    "NRT" : "Nos Régions ont du Talent"
+    "NRT" : "Nos Régions ont du Talent",
+    "T.D'OR" : "Tablette d'Or"
 }

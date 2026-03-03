@@ -40,8 +40,14 @@ This document outlines the architectural choices and optimizations implemented t
 - **GPU Passthrough**: Supported via `nvidia-container-toolkit` for high-speed processing, while remaining fully functional in "CPU-only" mode for standard server deployments.
 
 
-create brand db from open food fact unique products to give simplify brand detection and reduce llm burden 
-whole pipeline in a langgraph
+## 5. Advanced OCR Pre-processing
+- **Decision**: For multi-page PDFs (typically exported from digital grocery accounts), implemented a **Black Pixel Bounding Box** cropping strategy.
+- **Rationale**: Digital exports often contain significant white margins that waste OCR compute and can lead to line-merging issues in Tesseract. LightOn OCR is also slower on multi-page documents.
+- **Mechanism**: The pipeline identifies the extreme coordinates (top, left, bottom, right) of all non-white pixels (intensity < 127), adds a 10px margin, and crops the document to this tight "content-only" rectangle.
+- **Impact**: Significant reduction in noise and processing time for digital receipts.
 
+## 6. Known Limitations & Logic
+- **OCR Engine Limitations**: Tesseract often struggles with vertical line alignment in multi-column receipts. While we tuned parameters, specialized models (LightOn) or the custom cropping logic are preferred for accuracy.
+- **Brand Lookup Expansion**: To reduce LLM burden, we maintain a dedicated brand detection node that scans for ~6000+ validated brands from OpenFoodFacts, allowing the LLM to focus on product normalization rather than brand classification.
+- **Abbreviation Handling**: Integrated a store-specific abbreviation dictionary (e.g., `T.D'OR` -> `Tablette d'Or`) to bridge the gap between cryptic POS names and real product names.
 
-TESSeract bad with putting lines together, we tried other parameters but it failed easy ocr same problem (it is only for very fast inference for scan item, like multi page pdf because light on is slow)

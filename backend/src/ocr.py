@@ -12,6 +12,8 @@ except ImportError:
 
 import pytesseract
 import time
+import cv2
+import numpy as np
 from transformers import LightOnOcrForConditionalGeneration, LightOnOcrProcessor, StoppingCriteria, StoppingCriteriaList
 
 device = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
@@ -91,13 +93,55 @@ def resize_image_for_ocr(image_path: str, max_dim: int = 1024) -> str:
         print(f"Error resizing image: {e}", flush=True)
         return image_path
 
+def crop_to_content(image_path: str) -> str:
+    """
+    Crops the image to the bounding box of black pixels with 10px margin.
+    Creates a new temp file for the cropped image and returns its path.
+    """
+    try:
+        img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
+        if img is None:
+            return image_path
+            
+        black_pixels = np.where(img < 127)
+        if len(black_pixels[0]) == 0:
+            return image_path
+            
+        y_coords, x_coords = black_pixels
+        min_y, max_y = np.min(y_coords), np.max(y_coords)
+        min_x, max_x = np.min(x_coords), np.max(x_coords)
+        
+        margin = 10
+        h_img, w_img = img.shape
+        
+        crop_y1 = max(0, min_y - margin)
+        crop_y2 = min(h_img, max_y + margin)
+        crop_x1 = max(0, min_x - margin)
+        crop_x2 = min(w_img, max_x + margin)
+        
+        cropped = img[crop_y1:crop_y2, crop_x1:crop_x2]
+        
+        # Save to a new temp file
+        fd, cropped_path = tempfile.mkstemp(suffix=".png")
+        os.close(fd)
+        cv2.imwrite(cropped_path, cropped)
+        print(f"Cropped image to content: ({crop_x1}, {crop_y1}) to ({crop_x2}, {crop_y2})", flush=True)
+        return cropped_path
+    except Exception as e:
+        print(f"Error cropping image: {e}", flush=True)
+        return image_path
+
 def run_ocr_on_image(image_path: str) -> str:
     """
     Internal helper to run the OCR model on a single image file.
     """
-    # Resize image if needed
-    resized_path = resize_image_for_ocr(image_path, max_dim=1024)
-    using_temp_resized = (resized_path != image_path)
+    # Crop to content first
+    cropped_path = crop_to_content(image_path)
+    using_temp_cropped = (cropped_path != image_path)
+
+    # Resize image if needed (using the cropped version)
+    resized_path = resize_image_for_ocr(cropped_path, max_dim=1024)
+    using_temp_resized = (resized_path != cropped_path)
 
     try:
         if model is None or device == "cpu":
@@ -150,7 +194,14 @@ def run_ocr_on_image(image_path: str) -> str:
             try:
                 os.remove(resized_path)
             except Exception as e:
-                print(f"Warning: Failed to remove temp file {resized_path}: {e}")
+                print(f"Warning: Failed to remove temp resized file {resized_path}: {e}")
+        
+        # Clean up temporary cropped file if one was created
+        if using_temp_cropped and os.path.exists(cropped_path):
+            try:
+                os.remove(cropped_path)
+            except Exception as e:
+                print(f"Warning: Failed to remove temp cropped file {cropped_path}: {e}")
 
 
 def get_ocr_text(file_path: str) -> str:

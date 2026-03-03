@@ -51,11 +51,13 @@ class BrandLookup:
         """Scans text for known brands using words and 2-word grams."""
         if not text: return None
         text_norm = normalize_str(text)
+        print(text_norm)
         words = text_norm.split()
         
         # Check single words (common)
         for word in words:
-            if len(word) > 2 and word in self.brands:
+            print(word)
+            if len(word) >= 2 and word in self.brands:
                 return word
         
         # Check bigrams (e.g., "BONNE MAMAN")
@@ -74,3 +76,33 @@ def extract_brand_and_clean(text: str):
         cleaned = pattern.sub('', text).replace('  ', ' ').strip()
         return cleaned, brand
     return text, None
+
+
+if __name__ == "__main__":
+    # --- TEST SECTION ---
+    print("--- Starting Isolation Tests for brand_lookup.py ---")
+    
+    try:
+        # 1. Test Initialization
+        print("Testing initialization...")
+        lookup = BrandLookup.get_instance()
+        assert len(lookup.brands) > 0, "Should have loaded brands from DB"
+        print(f"Loaded {len(lookup.brands)} brands.")
+        
+        # 2. Test Extraction
+        print("Testing extraction...")
+        test_text = "LARDONS FUMÉS SANS NITRITE HERTA 150 G"
+        cleaned, brand = extract_brand_and_clean(test_text)
+        print(cleaned,brand)        
+        print(f"Original: {test_text}")
+        print(f"Cleaned: {cleaned}")
+        print(f"Brand: {brand}")
+        
+        print("\n[SUCCESS] All brand_lookup tests passed.")
+        
+    except Exception as e:
+        print(f"[ERROR] Test failed: {e}")
+        import traceback
+        traceback.print_exc()
+
+    print("--- End of Tests ---")

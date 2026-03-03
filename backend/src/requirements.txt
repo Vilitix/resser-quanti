@@ -16,3 +16,4 @@ torchvision
 pytesseract
 langgraph
 typing
+opencv-python
