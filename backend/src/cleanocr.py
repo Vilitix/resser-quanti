@@ -2,56 +2,119 @@ import re
 
 def clean_ocr_text(ocr_text: str) -> str:
     """
-    Cleans OCR text to accelerate LLM process by removing noise lines:
-    - Lines with no space (noise or single codes).
-    - Lines with at least two non-number words that are at least 50% lowercase (sentences).
-    - Lines containing the word 'merci'.
-    - Removes HTML-style tags <...>.
+    Cleans OCR text by combining multiple heuristics to remove noise and useless lines
+    (headers, footers, totals, tax details, layout separators, legal text).
+    
+    Combines logic from:
+    1. Regex-based keyword exclusion.
+    2. Lowercase/Sentence structure analysis (to remove legal text).
+    3. Structural cleanup (HTML tags, lines without spaces).
     """
     if not ocr_text: 
         return ""
     
-    # 0. Delete all shortest pairs of '<' and '>' and what is in it
+    # 0. Delete all shortest pairs of '<' and '>' and what is in it (HTML-like tags)
     ocr_text = re.sub(r'<.*?>', '', ocr_text)
     
     cleaned_lines = []
     lines = ocr_text.split('\n')
-    
+
+    # Regex patterns for lines to DROP completely. (From 'clean_ocr_text2' + keywords from 'clean_ocr_text1')
+    stop_patterns = [
+        # Keywords from function 1
+        r"\bMERCI\b",
+        r"\bMONTANT\b",
+        r"\bCONSERVER\b",
+        r"\bTICKET\b",
+        
+        # Keywords from function 2
+        r"\bTOTAL\b",
+        r"\bSOUS-TOTAL\b",
+        r"\bSUBTOTAL\b",
+        r"A PAYER",
+        r"\bSOLDE\b",
+        r"\bRENDU\b",
+        r"\bESPECES?\b",
+        r"\bCARTE\s+BANCAIRE\b",
+        r"\bSANS\s+CONTACT\b",
+        r"\bCB\s+[\d,.]+",
+        r"\bCHANGE\b",
+        r"\bTVA\b",
+        r"\bHT\b",
+        r"\bTTC\b",
+        r"T\.T\.C",
+        r"A BIENTOT",
+        r"\bVISITE\b",
+        r"\bBIENVENUE\b",
+        r"\bTEL\b",
+        r"\bSIRET\b",
+        r"\bRCS\b",
+        r"\bFAX\b",
+        r"www\.",
+        r"http",
+        r"\.com\b",
+        r"\.fr\b",
+        r"\bFIDELITE\b",
+        r"\bPOINTS?\b",
+        r"\bAVANTAGE\b",
+        r"\bREMISE\b",
+        r"\bGAINS?\b",
+        r"\bCOUPON\b",
+        r"\bCAISSE\b",
+        r"H[ÔO]TE",
+        r"\bDUPLICATA\b",
+        r"\bACCUEILLI\b",
+        r"\bBRUT\b",
+        r"BON DE REDUCTION",
+        
+        # Dates (simple check)
+        r"\b\d{2}[/.-]\d{2}[/.-]\d{2,4}\b",
+        r"\b\d{2}:\d{2}\b",
+        # Separators lines (---, ===, ***)
+        r"^[\W_]+$",
+        # Purely numeric lines (often tax details like "5,50 2,82 51,03")
+        r"^[\d,.\s%€$]+$"
+    ]
+
+    compiled_stop_patterns = [re.compile(p, re.IGNORECASE) for p in stop_patterns]
+
     for line in lines:
         line_stripped = line.strip()
         if not line_stripped:
             continue
             
-        # 1. Take out lines with no space that are not only line skips
-        if ' ' not in line_stripped and line_stripped != "\n":
+        # 1. Structural check: Lines with no space are usually noise (unless it's just a newline)
+        if ' ' not in line_stripped:
             continue
-            
-        # 2. Take out lines with 'merci'
-        if 'merci' in line_stripped.lower():
+
+        # 2. Regex check: Check all stop patterns
+        exclude = False
+        for p in compiled_stop_patterns:
+            if p.search(line_stripped):
+                exclude = True
+                break
+        if exclude:
             continue
-        if 'montant' in line_stripped.lower():
-            continue
-        if 'conserver' in line_stripped.lower():
-            continue
-        if 'ticket' in line_stripped.lower():
-            continue
-        if 'total' in line_stripped.lower():
-            continue
-            
-        # 3. Take out lines with at least two words (not number) with at least half lowercase
-        # (This typically removes sentences/paragraphs that aren't product names)
+
+        # 3. Lowercase sentence heuristic (From 'clean_ocr_text1')
+        # Removes lines with at least two words (not number) with at least half lowercase.
+        # This targets sentences like "Vous avez été accueilli par..." or legal disclaimers.
         words = line_stripped.split()
+        # Words that are NOT just numbers/prices
         non_number_words = [w for w in words if not re.match(r'^[0-9.,€$xX*%-]+$', w)]
         
         if len(non_number_words) >= 2:
             alpha_chars = [c for c in line_stripped if c.isalpha()]
             lower_chars = [c for c in alpha_chars if c.islower()]
+            # If > 0 alpha chars and >= 50% are lowercase -> likely a sentence, not a product (usually UPPER)
             if len(alpha_chars) > 0 and (len(lower_chars) >= (len(alpha_chars) / 2)):
                 continue
                 
         cleaned_lines.append(line_stripped)
         
     return "\n".join(cleaned_lines)
+
+
 
 if __name__ == "__main__":
     test_text = """
@@ -228,5 +291,6 @@ MERCI ET A BIENTOT
     """
     print("--- Original ---")
     print(test_text)
-    print("--- Cleaned ---")
+    print("=========== Cleaned ===========")
     print(clean_ocr_text(test_text))
+
