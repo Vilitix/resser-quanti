@@ -51,5 +51,8 @@ ABBREVIATIONS = {
     "FLEURY" : "Fleury Michon",
     "T.AILE" : "Taureau Ailé",
     "NRT" : "Nos Régions ont du Talent",
-    "T.D'OR" : "Tablette d'Or"
+    "T.D'OR" : "Tablette d'Or",
+    "FLEURY" : "fleury michon",
+    "FOURNEE DOREE" : "La fournée doree",
+    "PARM.RAPE" : "Parmesan Rapé",
 }

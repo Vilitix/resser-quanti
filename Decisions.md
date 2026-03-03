@@ -51,3 +51,4 @@ This document outlines the architectural choices and optimizations implemented t
 - **Brand Lookup Expansion**: To reduce LLM burden, we maintain a dedicated brand detection node that scans for ~6000+ validated brands from OpenFoodFacts, allowing the LLM to focus on product normalization rather than brand classification.
 - **Abbreviation Handling**: Integrated a store-specific abbreviation dictionary (e.g., `T.D'OR` -> `Tablette d'Or`) to bridge the gap between cryptic POS names and real product names.
 
+added text cleaning post ocr lower case sentences total phone number ... html balise 

@@ -29,7 +29,7 @@ class BrandLookup:
     def load_brands(self):
         """Loads brands from MongoDB brands_db.brands_unique into memory."""
         try:
-            mongo_uri = os.getenv("MONGO_URI", "mongodb://localhost:27017/")
+            mongo_uri = os.getenv("MONGO_URI", "mongodb://mongo:27017/")
             client = pymongo.MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
             db = client["brands_db"]
             collection = db["brands_unique"]
@@ -51,13 +51,12 @@ class BrandLookup:
         """Scans text for known brands using words and 2-word grams."""
         if not text: return None
         text_norm = normalize_str(text)
-        print(text_norm)
         words = text_norm.split()
         
         # Check single words (common)
         for word in words:
-            print(word)
             if len(word) >= 2 and word in self.brands:
+                print(word)
                 return word
         
         # Check bigrams (e.g., "BONNE MAMAN")
