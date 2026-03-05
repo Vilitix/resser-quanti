@@ -1,11 +1,13 @@
-import React, { useCallback, useState, useEffect } from 'react';
-import { Upload, FileType, CheckCircle, AlertCircle } from 'lucide-react';
+import React, { useCallback, useState, useEffect, useRef } from 'react';
+import { Upload, Camera, FileType, CheckCircle, AlertCircle } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 
 export default function FileUploader({ onFileSelect, isLoading }) {
     const [dragActive, setDragActive] = useState(false);
     const [error, setError] = useState(null);
     const [previewUrl, setPreviewUrl] = useState(null);
+    const fileInputRef = useRef(null);
+    const cameraInputRef = useRef(null);
 
     useEffect(() => {
         return () => {
@@ -78,32 +80,81 @@ export default function FileUploader({ onFileSelect, isLoading }) {
             >
                 <input
                     type="file"
-                    className="absolute inset-0 w-full h-full opacity-0 cursor-pointer z-10"
+                    className="hidden"
+                    ref={fileInputRef}
                     onChange={handleChange}
                     accept=".pdf,.jpg,.jpeg,.png"
                     disabled={isLoading}
                 />
+                
+                <input
+                    type="file"
+                    className="hidden"
+                    ref={cameraInputRef}
+                    onChange={handleChange}
+                    accept="image/*"
+                    capture="environment"
+                    disabled={isLoading}
+                />
 
-                <div className="flex flex-col items-center justify-center min-h-[300px] text-center">
+                <div className="flex flex-col items-center justify-center min-h-[300px] text-center p-6 w-full">
                     {previewUrl ? (
-                        <div className="relative w-full h-full flex flex-col items-center justify-center p-8">
+                        <div className="relative w-full h-full flex flex-col items-center justify-center p-2 group">
                             <img
                                 src={previewUrl}
                                 alt="Aperçu"
-                                className="max-h-[400px] w-auto object-contain rounded-lg shadow-2xl"
+                                className={`max-h-[400px] w-auto object-contain rounded-lg shadow-2xl transition-opacity duration-300 ${!isLoading ? 'group-hover:opacity-40' : ''}`}
                             />
+                            {!isLoading && (
+                                <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
+                                    <div className="flex gap-4">
+                                        <button
+                                            type="button"
+                                            onClick={(e) => { e.stopPropagation(); fileInputRef.current.click(); }}
+                                            className="p-4 rounded-xl bg-zinc-900 border border-zinc-700 text-white hover:bg-zinc-800 shadow-xl flex items-center justify-center flex-col gap-2"
+                                        >
+                                            <Upload className="w-6 h-6" />
+                                            <span className="text-xs font-semibold">Fichier</span>
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={(e) => { e.stopPropagation(); cameraInputRef.current.click(); }}
+                                            className="p-4 rounded-xl bg-zinc-900 border border-zinc-700 text-white hover:bg-zinc-800 shadow-xl flex items-center justify-center flex-col gap-2"
+                                        >
+                                            <Camera className="w-6 h-6" />
+                                            <span className="text-xs font-semibold">Caméra</span>
+                                        </button>
+                                    </div>
+                                </div>
+                            )}
                         </div>
                     ) : (
-                        <div className="py-20 px-6">
-                            <div className="mb-8 p-5 rounded-2xl bg-zinc-900 border border-zinc-800 shadow-sm inline-block">
-                                <Upload className="w-6 h-6 text-zinc-400" />
+                        <div className="py-12 px-6 flex flex-col items-center w-full">
+                            <div className="mb-8 flex gap-4 w-full justify-center">
+                                <button
+                                    type="button"
+                                    onClick={() => fileInputRef.current.click()}
+                                    className="p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800 shadow-sm hover:bg-zinc-800 hover:border-zinc-700 hover:scale-105 transition-all flex flex-col items-center gap-3 w-40"
+                                >
+                                    <Upload className="w-8 h-8 text-zinc-400" />
+                                    <span className="text-sm font-medium text-zinc-300">Mon fichier</span>
+                                </button>
+                                
+                                <button
+                                    type="button"
+                                    onClick={() => cameraInputRef.current.click()}
+                                    className="p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800 shadow-sm hover:bg-zinc-800 hover:border-zinc-700 hover:scale-105 transition-all flex flex-col items-center gap-3 w-40"
+                                >
+                                    <Camera className="w-8 h-8 text-zinc-400" />
+                                    <span className="text-sm font-medium text-zinc-300">Prendre photo</span>
+                                </button>
                             </div>
 
                             <h3 className="text-xl font-medium text-white mb-2">
-                                {isLoading ? "Traitement en cours..." : "Importer un reçu"}
+                                {isLoading ? "Traitement en cours..." : "Soumettre un reçu"}
                             </h3>
                             <p className="text-zinc-500 max-w-xs mx-auto mb-8 text-sm font-light leading-relaxed">
-                                Glissez votre document ici ou sélectionnez un fichier depuis votre ordinateur.
+                                Glissez votre document ici, importez un fichier ou prenez une photo.
                             </p>
 
                             <div className="flex gap-3 justify-center text-[10px] font-bold text-zinc-600 uppercase tracking-widest">
