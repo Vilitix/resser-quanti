@@ -124,13 +124,9 @@ def extraction_node(state: GraphState) -> Dict[str, Any]:
             ]
             print(f"Regex Extraction — Chain: {chain} — {len(items)} items.", flush=True)
 
-        # Immediate barcode lookup against the cached mapping table
-        mapping_table = _get_mapping_table()
-        for item in items:
-            barcode = dictionnary_ticket.is_in_table(mapping_table, item.raw_line, chain)
-            if barcode:
-                item.barcode = barcode
-                item.source = "mapping"
+        # NOTE: mapping lookup is deferred to mapping_lookup_node, which runs after
+        # clean_post_llm. At that point normalized_name is in its final clean state,
+        # matching exactly what the user confirmed via the frontend.
 
         return {
             "items": items,
@@ -140,6 +136,39 @@ def extraction_node(state: GraphState) -> Dict[str, Any]:
     except Exception as e:
         print(f"Extraction Error: {e}", flush=True)
         return {"error": f"Extraction Error: {e}"}
+
+
+def mapping_lookup_node(state: GraphState) -> Dict[str, Any]:
+    """Checks cleaned normalized names against the saved CSV mapping table.
+
+    Runs AFTER clean_post_llm so the name being looked up matches exactly
+    what the user confirmed via the frontend (/api/mapping/confirm sends
+    item.ocr_name = the cleaned normalized_name).
+    """
+    print("--- [NODE: MAPPING LOOKUP] ---", flush=True)
+    t0 = time.time()
+    items = state.get("items", [])
+    chain = state.get("chain", "unknown")
+    mapping_table = _get_mapping_table()
+
+    for item in items:
+        if item.barcode:  # already resolved (shouldn't happen here, but guard anyway)
+            continue
+        barcode = (
+            dictionnary_ticket.is_in_table(mapping_table, item.normalized_name, chain)
+            or dictionnary_ticket.is_in_table(mapping_table, item.raw_line, chain)
+        )
+        if barcode:
+            item.barcode = barcode
+            item.source = "mapping"
+            print(f"  [MAPPING HIT] '{item.normalized_name}' -> {barcode}", flush=True)
+
+    return {
+        "items": items,
+        "stats": {**state.get("stats", {}), "mapping_lookup_duration": round(time.time() - t0, 2)},
+    }
+
+
 
 
 def brand_detection_node(state: GraphState) -> Dict[str, Any]:
@@ -255,6 +284,7 @@ workflow.add_node("ocr",              ocr_node)
 workflow.add_node("clean",            clean_ocr_node)
 workflow.add_node("extract",          extraction_node)
 workflow.add_node("clean_post_llm",   clean_post_llm_node)
+workflow.add_node("mapping_lookup",   mapping_lookup_node)
 workflow.add_node("brand_detection",  brand_detection_node)
 workflow.add_node("fuzzy_enrich",     fuzzy_enrichment_node)
 workflow.add_node("get_plastic_info", get_plastic_info_node)
@@ -262,11 +292,13 @@ workflow.add_node("image_to_plastic", image_to_plastic_node)
 
 workflow.set_entry_point("ocr")
 
-workflow.add_conditional_edges("ocr",   check_ocr_success,       {"clean":   "clean",   END: END})
-workflow.add_conditional_edges("clean", check_error_after_clean,  {"extract": "extract", END: END})
+workflow.add_conditional_edges("ocr",   check_ocr_success,        {"clean":   "clean",   END: END})
+workflow.add_conditional_edges("clean", check_error_after_clean,   {"extract": "extract", END: END})
 workflow.add_conditional_edges("extract", check_error_after_extract, {"clean_post_llm": "clean_post_llm", END: END})
 
-workflow.add_edge("clean_post_llm", "brand_detection")
+# After cleaning: look up mapping FIRST (uses clean normalized_name), then detect brands
+workflow.add_edge("clean_post_llm",   "mapping_lookup")
+workflow.add_edge("mapping_lookup",   "brand_detection")
 
 workflow.add_conditional_edges(
     "brand_detection",
@@ -277,6 +309,7 @@ workflow.add_conditional_edges(
 workflow.add_edge("fuzzy_enrich",     "get_plastic_info")
 workflow.add_edge("get_plastic_info", "image_to_plastic")
 workflow.add_edge("image_to_plastic", END)
+
 
 app_graph = workflow.compile()
 

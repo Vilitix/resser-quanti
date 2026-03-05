@@ -87,19 +87,22 @@ async def upload_file(file: UploadFile = File(...)):
 
     async def process_receipt():
         try:
-            yield json.dumps({"type": "log", "message": "Lancement du pipeline d'analyse..."}) + "\n"
+            yield json.dumps({"type": "log", "message": "Lancement de la pipeline d'analyse..."}) + "\n"
             t0 = time.time()
 
             # Human-readable labels for each node
             node_messages = {
-                "ocr": "1/6 Analyse de l'image (OCR)...",
-                "clean": "2/6 Nettoyage du texte OCR...",
-                "extract": "3/6 Extraction & lookup des articles...",
-                "clean_post_llm": "4/6 Nettoyage post-extraction...",
-                "fuzzy_enrich": "5/6 Recherche floue des produits...",
-                "get_plastic_info": "6/6 Récupération des infos plastiques...",
-                "image_to_plastic": "7/6 Analyse visuelle du plastique (CV)...",
+                "ocr":              "1/7 Analyse de l'image (OCR)...",
+                "clean":            "2/7 Nettoyage du texte OCR...",
+                "extract":          "3/7 Extraction & lookup des articles...",
+                "clean_post_llm":   "4/7 Nettoyage post-extraction...",
+                "mapping_lookup":   "5/7 Recherche dans la base locale...",
+                "brand_detection":  "5/7 Détection des marques...",
+                "fuzzy_enrich":     "6/7 Recherche floue des produits...",
+                "get_plastic_info": "7/7 Récupération des infos plastiques...",
+                "image_to_plastic": "7/7 Analyse visuelle du plastique (CV)...",
             }
+
 
             # Accumulate the full state from stream events
             accumulated_state = {}
