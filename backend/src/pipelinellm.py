@@ -169,10 +169,13 @@ Tu es un expert en extraction de produits de tickets de caisse.
 Je te donne un ticket où chaque ligne commence par un ID entre crochets, ex: [12].
 
 TA TACHE :
-1. Identifie TOUS les articles achetés.
+1. Identifie TOUS les articles achetés, même si le nom est en majuscules ou contient des points de suspension.
 2. Pour chaque article, génère une ligne : ID | NOM_NORMALISE | QUANTITE
 
 Règles pour NOM_NORMALISE :
+- Ignore les prix à la fin de la ligne (ex: 1,23 ou 3.03).
+- Ignore les préfixes comme 'AUC' ou '*'.
+- Ignore les lignes qui ne sont pas des produits (ex: adresse du magasin, ville, nom de l'enseigne, "Début Selfscan").
 - Résous les abréviations en utilisant les suggestions entre accolades {..}.
 - Garde le poids (ex: 1kg, 200g) s'il est présent.
 - Donne un nom clair en français.
