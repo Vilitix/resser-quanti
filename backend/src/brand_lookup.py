@@ -29,7 +29,7 @@ class BrandLookup:
     def load_brands(self):
         """Loads brands from MongoDB brands_db.brands_unique into memory."""
         try:
-            mongo_uri = os.getenv("MONGO_URI", "mongodb://mongo:27017/")
+            mongo_uri = os.getenv("MONGO_URI", "mongodb://localhost:27017/")
             client = pymongo.MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
             db = client["brands_db"]
             collection = db["brands_unique"]
