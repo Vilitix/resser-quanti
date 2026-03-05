@@ -5,7 +5,7 @@ os.environ["MONGO_URI"] = "mongodb://localhost:27017/"
 import json
 import time
 from datetime import datetime
-import Graphpipeline
+import graph_pipeline as Graphpipeline  # renamed from Graphpipeline.py
 
 # Configuration
 INPUT_DIR = "/home/arthur/Desktop/resser-quanti/backend/data/known_chain"

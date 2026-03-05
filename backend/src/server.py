@@ -8,10 +8,12 @@ import json
 import time
 
 # Import the graph pipeline (single entry point)
-import Graphpipeline
+import graph_pipeline as Graphpipeline  # alias kept for minimal diff
 import dictionnary_ticket
+import dbtoplastic
 import ocr
 import pipelinellm
+
 
 app = FastAPI(title="RESSER Quanti API")
 
@@ -42,7 +44,8 @@ async def confirm_mapping(item_name: str, chain: str, barcode: str):
     # 1. Save to CSV
     dictionnary_ticket.add_to_table(mapping_table, item_name, chain, barcode)
     dictionnary_ticket.save_to_csv(mapping_table)
-    
+    Graphpipeline.invalidate_mapping_cache()  # keep pipeline cache in sync
+
     # 2. Get enriched info immediately
     info = dbtoplastic.get_plastic_info(barcode)
     

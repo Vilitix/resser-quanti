@@ -2,7 +2,6 @@ import os
 model_path = os.getenv("OCR_MODEL_PATH", "/home/arthur/models/LightOnOCR-2-1B")
 
 import torch
-import os
 import tempfile
 from PIL import Image
 try:
@@ -18,14 +17,25 @@ from transformers import LightOnOcrForConditionalGeneration, LightOnOcrProcessor
 
 device = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
 dtype = torch.float32 if device == "mps" else torch.bfloat16
-if device != "cpu":
-    print(f"Loading LightOn OCR model on {device}...")
-    model = LightOnOcrForConditionalGeneration.from_pretrained(model_path, torch_dtype=dtype).to(device)
-    processor = LightOnOcrProcessor.from_pretrained(model_path)
-else:
-    print("CPU detected. Skipping LightOn OCR model load. Will use Tesseract fallback.")
-    model = None
-    processor = None
+
+# ---- Lazy model loading (avoids loading GPU weights on import) ----
+_ocr_model = None
+_ocr_processor = None
+
+def get_ocr_model():
+    """Returns (model, processor) tuple, loading from disk on first call."""
+    global _ocr_model, _ocr_processor
+    if _ocr_model is None:
+        if device == "cpu":
+            # CPU: no LightOn model, fall back to Tesseract everywhere
+            return None, None
+        print(f"Loading LightOn OCR model on {device}...", flush=True)
+        _ocr_model = LightOnOcrForConditionalGeneration.from_pretrained(
+            model_path, torch_dtype=dtype
+        ).to(device)
+        _ocr_processor = LightOnOcrProcessor.from_pretrained(model_path)
+    return _ocr_model, _ocr_processor
+
 
 
 class TimeLimitStoppingCriteria(StoppingCriteria):
@@ -144,6 +154,7 @@ def run_ocr_on_image(image_path: str) -> str:
     using_temp_resized = (resized_path != cropped_path)
 
     try:
+        model, processor = get_ocr_model()
         if model is None or device == "cpu":
             return run_tesseract_ocr(resized_path)
 
@@ -251,33 +262,25 @@ def get_ocr_text(file_path: str) -> str:
         return run_ocr_on_image(file_path)
 
 if __name__ == "__main__":
-    # Path provided by user
-    receipt_path = "/home/arthur/Desktop/resser-quanti/backend/data/data/receiptauchan.jpg"
-    
-    if os.path.exists(receipt_path):
-        print(f"--- Processing Real Receipt: {receipt_path} ---")
-        t0 = time.time()
-        ocr_result = get_ocr_text(receipt_path)
-        duration = time.time() - t0
-        
-        print(f"\nOCR processed in {duration:.2f}s")
-        print(f"Result length: {len(ocr_result)} chars")
-        print("-" * 30)
-        print(ocr_result)
-        print("-" * 30)
-    else:
-        print(f"Error: File not found at {receipt_path}")
-        
-        # Fallback to dummy test if user path is missing
-        print("\n--- Falling back to Dummy Test ---")
-        dummy_large_path = "test_large_image.jpg"
-        try:
-            img = Image.new('RGB', (1500, 2000), color = 'blue')
-            img.save(dummy_large_path)
-            res = get_ocr_text(dummy_large_path)
-            print(f"Dummy OCR done (len: {len(res)})")
-        finally:
-            if os.path.exists(dummy_large_path):
-                os.remove(dummy_large_path)
+    import sys
 
-    print("\n--- End Test ---")
+    if len(sys.argv) < 2:
+        print("Usage: python ocr.py <path_to_receipt_image_or_pdf>")
+        sys.exit(1)
+
+    receipt_path = sys.argv[1]
+
+    if not os.path.exists(receipt_path):
+        print(f"Error: File not found at {receipt_path}")
+        sys.exit(1)
+
+    print(f"--- Processing: {receipt_path} ---")
+    import time as _time
+    t0 = _time.time()
+    ocr_result = get_ocr_text(receipt_path)
+    duration = _time.time() - t0
+
+    print(f"\nOCR processed in {duration:.2f}s — {len(ocr_result)} chars")
+    print("-" * 30)
+    print(ocr_result)
+    print("-" * 30)

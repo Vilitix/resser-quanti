@@ -8,9 +8,10 @@ import re
 import json
 import os
 import time
-from dataclasses import dataclass, asdict
 from typing import List, Optional, Dict, Any
 from abbreviations import ABBREVIATIONS
+from receipt_item import ReceiptItem  # noqa: F401 – re-exported for back-compat
+
 
 # --- Configuration Parameters (Override via ENV for Docker) ---
 MODEL_PATH = os.getenv("LLM_MODEL_PATH", "/home/arthur/models/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf")
@@ -19,41 +20,6 @@ TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.9"))
 N_GPU_LAYERS = int(os.getenv("LLM_N_GPU_LAYERS", "-1"))  # -1 to offload all layers to GPU
 # --------------------------------
 
-@dataclass
-class ReceiptItem:
-    raw_line: str
-    normalized_name: str
-    brand: Optional[str] = None
-    quantity: int = 1
-    
-    # Enrichment fields
-    barcode: Optional[str] = None
-    db_name: Optional[str] = None
-    source: Optional[str] = None  # "mapping" or "fuzzy"
-    plastic_info: Optional[Dict[str, Any]] = None
-
-    def to_dict(self):
-        d = asdict(self)
-        if isinstance(d.get("brand"), list):
-            d["brand"] = ", ".join(d["brand"])
-        return d
-
-    def to_frontend_dict(self):
-        """Returns the shape expected by the React frontend (ReceiptDetails.jsx)."""
-        brand_val = self.brand
-        if isinstance(brand_val, list):
-            brand_val = ", ".join(brand_val)
-
-        return {
-            "raw_line": self.raw_line,
-            "ocr_name": self.normalized_name,
-            "brand": brand_val,
-            "quantity": self.quantity,
-            "code": self.barcode,
-            "db_name": self.db_name,
-            "plastic_info": self.plastic_info,
-            "source": self.source or ("mapping" if self.barcode else "fuzzy")
-        }
 
 # Singleton for LLM to avoid reloading in the server
 _llm_instance = None
@@ -79,26 +45,6 @@ def get_llm():
             raise e
     return _llm_instance
 
-def clean_ocr_text(text):
-    """
-    Cleans the OCR text by removing irrelevant lines (dates, phone numbers, totals)
-    and normalizing spaces. This reduces token usage and noise for the LLM.
-    """
-    lines = text.split('\n')
-    cleaned_lines = []
-    
-    # Simple heuristics to keep lines that look like product items or headers
-    for line in lines:
-        line = line.strip()
-        if not line:
-            continue
-            
-        # Skip common non-product lines
-        if re.match(r'^(Telephone|Tel|Fax|www|http|Siret|RCS|TVA|Total|Net|Brut|Espece|Carte|Rendu|Le \d{2}/\d{2})', line, re.IGNORECASE):
-            continue
-            
-        cleaned_lines.append(line)
-    return "\n".join(cleaned_lines)
 
 
 def find_abbreviation_hints(text):
@@ -174,7 +120,6 @@ TA TACHE :
 
 Règles pour NOM_NORMALISE :
 - Ignore les prix à la fin de la ligne (ex: 1,23 ou 3.03).
-- Ignore les préfixes comme 'AUC' ou '*'.
 - Ignore les lignes qui ne sont pas des produits (ex: adresse du magasin, ville, nom de l'enseigne, "Début Selfscan").
 - Résous les abréviations en utilisant les suggestions entre accolades {..}.
 - Garde le poids (ex: 1kg, 200g) s'il est présent.
@@ -247,6 +192,13 @@ Exemple de sortie :
         return {"items": []}
 
 
+# Known retail chains — extend this list as new stores are supported.
+KNOWN_CHAINS = [
+    "auchan", "leclerc", "carrefour", "lidl", "intermarche",
+    "superu", "biocoop", "monoprix", "match",
+]
+
+
 def extract_info_from_ticket(ticket_text):
     """
     Main pipeline function to be used by the server.
@@ -255,31 +207,27 @@ def extract_info_from_ticket(ticket_text):
     if not llm:
         return {"items": []}
 
-    # 1. Cleaning
-    # (Removed internal clean_ocr_text call here to rely on Graph node if possible, 
-    # but keeping it for standalone CLI test)
-    # ocr_text = clean_ocr_text(ticket_text)
+    # Cleaning is handled upstream by the clean_ocr node (cleanocr.clean_ocr_text).
     ocr_text = ticket_text
 
-    # 2. Preparation (Line IDs + Abbreviations)
+    # Preparation: Line IDs + Abbreviations hints
     enhanced_text, original_lines = enhance_text_with_hints(ocr_text)
 
-    # 3. Detect retail chain (heuristic)
+    # Detect retail chain (heuristic keyword search)
     chain = "unknown"
     ocr_lower = ocr_text.lower()
-    known_chains = ["auchan", "leclerc", "carrefour", "lidl", "intermarche", "superu", "biocoop", "monoprix", "match"]
-    for c in known_chains:
+    for c in KNOWN_CHAINS:
         if c in ocr_lower:
             chain = c
             break
 
-    # 4. Extraction via Line ID
+    # Extraction via Line ID
     final_data = extract_and_normalize_items(llm, enhanced_text, original_lines)
-    
+
     if isinstance(final_data, dict):
         final_data["chain"] = chain
         return final_data
-    
+
     return {"chain": chain, "items": []}
 
 def main():

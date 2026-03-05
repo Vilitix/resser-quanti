@@ -3,15 +3,13 @@ import os
 import re
 import unicodedata
 from typing import Set, List, Optional, Dict, Any
+from normalize_utils import normalize_str as _normalize_base
 
-def normalize_str(s):
-    if not s: return ""
-    # Remove accents
-    normform = unicodedata.normalize('NFKD', s)
-    s = "".join([c for c in normform if not unicodedata.combining(c)]).lower()
-    # Remove non-alphanumeric characters (except spaces for bigrams)
-    s = re.sub(r'[^a-z0-9\s]', '', s)
-    return s.strip()
+
+def normalize_str(s: str) -> str:
+    """Brand-aware normalization: strips accents, lowercases, removes non-alphanumeric."""
+    return _normalize_base(s, strip_non_alnum=True)
+
 
 class BrandLookup:
     _instance = None

@@ -4,15 +4,8 @@ import sys
 import re
 import unicodedata
 from difflib import SequenceMatcher
+from normalize_utils import normalize_str
 
-def normalize_str(s):
-    """
-    Normalizes string by removing accents and converting to lowercase.
-    """
-    if not s:
-        return ""
-    normform = unicodedata.normalize('NFKD', s)
-    return "".join([c for c in normform if not unicodedata.combining(c)]).lower()
 
 def _get_collection():
     try:

@@ -2,29 +2,36 @@ import pymongo
 import os
 import re
 
-def get_plastic_info(product_code):
+# Module-level client singleton — MongoClient is thread-safe and connection-pooled.
+_mongo_client = None
+
+def _get_client() -> pymongo.MongoClient:
+    global _mongo_client
+    if _mongo_client is None:
+        mongo_uri = os.getenv("MONGO_URI", "mongodb://localhost:27017/")
+        _mongo_client = pymongo.MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
+    return _mongo_client
+
+def get_plastic_info(product_code: str) -> dict:
     """
-    Given a product code, connects to the 'off' database and returns
-    information about the plastics used in its packaging.
+    Given a product barcode, returns information about the plastics used
+    in its packaging from the 'off' MongoDB database.
     """
     try:
-
-        # Connect to MongoDB
-        mongo_uri = os.getenv("MONGO_URI", "mongodb://localhost:27017/")
-        client = pymongo.MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
+        client = _get_client()
         db = client["off"]
         collection = db["products"]
-        
-        # Verify connection
-        client.admin.command('ping')
+        client.admin.command("ping")  # fast connection liveness check
     except Exception as e:
-        return {"error": f"Connection failed: {str(e)}"}
+        return {"error": f"Connection failed: {e}"}
 
     # Find the product by its code
     product = collection.find_one({"code": product_code})
-    
+
     if not product:
         return {"error": "Product not found"}
+
+
 
     # Define common plastic indicators in material tags
     plastic_indicators = [

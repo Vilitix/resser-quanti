@@ -13,12 +13,14 @@ def clean_ocr_text(ocr_text: str) -> str:
     if not ocr_text: 
         return ""
     
+    is_lidl = "lidl" in ocr_text.lower()
+    
     # 0. Delete all shortest pairs of '<' and '>' and what is in it (HTML-like tags)
     ocr_text = re.sub(r'<.*?>', '', ocr_text)
     
     cleaned_lines = []
     lines = ocr_text.split('\n')
-
+        
     # Regex patterns for lines to DROP completely. (From 'clean_ocr_text2' + keywords from 'clean_ocr_text1')
     stop_patterns = [
         # Keywords from function 1
@@ -99,6 +101,7 @@ def clean_ocr_text(ocr_text: str) -> str:
         # 3. Lowercase sentence heuristic (From 'clean_ocr_text1')
         # Removes lines with at least two words (not number) with at least half lowercase.
         # This targets sentences like "Vous avez été accueilli par..." or legal disclaimers.
+            
         words = line_stripped.split()
         # Words that are NOT just numbers/prices
         non_number_words = [w for w in words if not re.match(r'^[0-9.,€$xX*%-]+$', w)]
@@ -108,7 +111,8 @@ def clean_ocr_text(ocr_text: str) -> str:
             lower_chars = [c for c in alpha_chars if c.islower()]
             # If > 0 alpha chars and >= 50% are lowercase -> likely a sentence, not a product (usually UPPER)
             if len(alpha_chars) > 0 and (len(lower_chars) >= (len(alpha_chars) / 2)):
-                continue
+                if not is_lidl:
+                    continue
                 
         cleaned_lines.append(line_stripped)
         
