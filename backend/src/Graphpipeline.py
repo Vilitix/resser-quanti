@@ -114,16 +114,12 @@ def brand_detection_node(state: GraphState) -> Dict[str, Any]:
         if not item.brand or item.brand.lower() == "none":
             # Search in normalized_name first (as it's been cleaned post-llm)
             # but fallback to raw_line if nothing found
-            found_brand = lookup.find_brand_in_text(item.normalized_name)
-            if not found_brand:
-                found_brand = lookup.find_brand_in_text(item.raw_line)
+            found_brands = lookup.find_brands_in_text(item.normalized_name)
+            if not found_brands:
+                found_brands = lookup.find_brands_in_text(item.raw_line)
                 
-            if found_brand:
-                item.brand = found_brand.upper()
-                # Clean the brand name from the displayed item name
-                # We use a case-insensitive regex for more robust cleaning
-                pattern = re.compile(rf'\b{re.escape(found_brand)}\b', re.IGNORECASE)
-                item.normalized_name = pattern.sub('', item.normalized_name).replace('  ', ' ').strip()
+            if found_brands:
+                item.brand = found_brands
     
     return {
         "items": items,
@@ -161,6 +157,10 @@ def fuzzy_enrichment_node(state: GraphState) -> Dict[str, Any]:
                 item.barcode = matches[0].get("code")
                 item.source = "fuzzy"
                 item.db_name = matches[0].get("product_name_fr") or matches[0].get("product_name")
+                
+                # Replace the list of guessed brands with the actual matched DB brand
+                if matches[0].get("brands"):
+                    item.brand = matches[0].get("brands")
         
     return {
         "items": items,

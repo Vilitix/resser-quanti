@@ -33,14 +33,21 @@ class ReceiptItem:
     plastic_info: Optional[Dict[str, Any]] = None
 
     def to_dict(self):
-        return asdict(self)
+        d = asdict(self)
+        if isinstance(d.get("brand"), list):
+            d["brand"] = ", ".join(d["brand"])
+        return d
 
     def to_frontend_dict(self):
         """Returns the shape expected by the React frontend (ReceiptDetails.jsx)."""
+        brand_val = self.brand
+        if isinstance(brand_val, list):
+            brand_val = ", ".join(brand_val)
+
         return {
             "raw_line": self.raw_line,
             "ocr_name": self.normalized_name,
-            "brand": self.brand,
+            "brand": brand_val,
             "quantity": self.quantity,
             "code": self.barcode,
             "db_name": self.db_name,

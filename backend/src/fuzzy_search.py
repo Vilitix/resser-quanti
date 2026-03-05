@@ -24,7 +24,7 @@ def _get_collection():
         print(f"Error connecting to MongoDB: {e}")
         return None
 
-def _find_candidates(collection, query_words, brand_hint=None, limit_count=100):
+def _find_candidates(collection, query_words, brand_hints=None, limit_count=100):
     candidates = []
     seen_ids = set()
 
@@ -47,18 +47,22 @@ def _find_candidates(collection, query_words, brand_hint=None, limit_count=100):
         return added
 
     # Tier 0: Brand Specific Search (Highest Priority)
-    if brand_hint:
-        brand_regex = {"$regex": re.escape(brand_hint), "$options": "i"}
+    if brand_hints:
+        brand_regexes = [{"brands": {"$regex": re.escape(bh), "$options": "i"}} for bh in brand_hints]
+        brand_condition = {"$or": brand_regexes} if len(brand_regexes) > 1 else brand_regexes[0]
         
         # 0.1: Brand + All Words (Very specific)
         add_candidates({
-            "brands": brand_regex,
+            **brand_condition,
             "_keywords": {"$all": query_words}
         }, limit_count)
         
         # 0.2: Brand + Any meaningful words (with minimal fuzziness for plurals)
         # Filter out words that are part of the brand itself to ensure we match the product name
-        safe_words = [w for w in query_words if w not in brand_hint]
+        brand_words = []
+        for bh in brand_hints:
+            brand_words.extend(bh.split())
+        safe_words = [w for w in query_words if w not in brand_words]
         if not safe_words: 
             safe_words = query_words
             
@@ -83,7 +87,7 @@ def _find_candidates(collection, query_words, brand_hint=None, limit_count=100):
                     else: expanded_safe_words.append(w + 's')
             
             add_candidates({
-                "brands": brand_regex,
+                **brand_condition,
                 "_keywords": {"$in": expanded_safe_words}
             }, limit_count)
 
@@ -115,25 +119,51 @@ def _find_candidates(collection, query_words, brand_hint=None, limit_count=100):
             
     return candidates
 
-def _score_candidate(doc, query_name_norm, query_words, brand_norm_hint=None):
+def _score_candidate(doc, query_name_norm, query_words, brand_norm_hints=None):
     name_fr = doc.get("product_name_fr") or ""
     name_en = doc.get("product_name") or ""
     brand = doc.get("brands") or ""
     
-    # Normalize product name
+    # Normalize candidate info
     prod_name_norm = normalize_str(name_fr if name_fr else name_en)
     doc_brand_norm = normalize_str(brand)
 
-    # 1. Name Similarity (Primary)
-    # Compare the query Name (without brand) against the Product Name (without brand)
-    sim_score = SequenceMatcher(None, query_name_norm, prod_name_norm).ratio()
+    # 1. Detect which hint matches this doc's brand
+    best_matching_hint = None
+    brand_score = 0.0
+    if brand_norm_hints and doc_brand_norm:
+        best_b_score = 0.0
+        for b_hint in brand_norm_hints:
+            b_score = 0.0
+            if b_hint == doc_brand_norm:
+                b_score = 1.0
+            elif b_hint in doc_brand_norm or doc_brand_norm in b_hint:
+                b_score = 0.8
+            else:
+                b_score = SequenceMatcher(None, b_hint, doc_brand_norm).ratio()
+                if b_score < 0.6: b_score = 0.0 # Threshold for noise
+            
+            if b_score > best_b_score:
+                best_b_score = b_score
+                best_matching_hint = b_hint
+        brand_score = best_b_score
+
+    # 2. Name Similarity (Primary)
+    # Clean only the matching brand from the query to avoid over-cleaning
+    query_name_cleaned = query_name_norm
+    if best_matching_hint:
+        pattern = re.compile(rf'\b{re.escape(best_matching_hint)}\b', re.IGNORECASE)
+        query_name_cleaned = pattern.sub('', query_name_norm).replace('  ', ' ').strip()
+
+    sim_score = SequenceMatcher(None, query_name_cleaned, prod_name_norm).ratio()
     
-    # 2. Word presence bonus (Focus on name words)
+    # 3. Word presence bonus (Focus on name words)
     words_hit = 0
     keywords = doc.get("_keywords", [])
     
-    # Filter out brand words from query_words for this check to avoid double counting brand matches
-    name_query_words = [w for w in query_words if w not in (brand_norm_hint or "")]
+    # Filter out only the matched brand words from query_words
+    brand_words_to_exclude = best_matching_hint.split() if best_matching_hint else []
+    name_query_words = [w for w in query_words if w not in brand_words_to_exclude]
     if not name_query_words:
         name_query_words = query_words
 
@@ -152,21 +182,12 @@ def _score_candidate(doc, query_name_norm, query_words, brand_norm_hint=None):
     query_clean = " ".join(name_query_words)
     contains_bonus = 0.2 if (query_clean and (query_clean in prod_name_norm or prod_name_norm in query_clean)) else 0
     
-    # 4. Brand Match (Separate Factor)
-    brand_score = 0.0
-    if brand_norm_hint and doc_brand_norm:
-        if brand_norm_hint == doc_brand_norm:
-            brand_score = 1.0
-        elif brand_norm_hint in doc_brand_norm or doc_brand_norm in brand_norm_hint:
-            brand_score = 0.8
-        else:
-            brand_score = SequenceMatcher(None, brand_norm_hint, doc_brand_norm).ratio()
-            if brand_score < 0.6: brand_score = 0.0 # Threshold for noise
+    # 4. Brand Match (Separate Factor) already calculated in step 1
             
     # 5. Combined Score Logic
     # If Brand was provided, it splits the weight. If not, Name is 100%.
     
-    if brand_norm_hint:
+    if brand_norm_hints:
         # Heavily penalize if Name doesn't match, even if Brand does.
         # Structure: 60% Name Sim, 20% Name Coverage, 20% Brand Match
         # BUT: If Name Sim is very low (< 0.2), Brand shouldn't save it (unless it's a generic product case?)
@@ -193,7 +214,7 @@ def _score_candidate(doc, query_name_norm, query_words, brand_norm_hint=None):
         "details": {
             "name_sim": round(sim_score, 2),
             "cov": round(coverage, 2),
-            "brand_score": round(brand_score if brand_norm_hint else 0, 2),
+            "brand_score": round(brand_score if brand_norm_hints else 0, 2),
         }
     }
 
@@ -206,30 +227,37 @@ def _search_core(query_str, brand_hint=None, limit=5):
         return []
 
     query_str = query_str.strip()
-    brand_hint = brand_hint.strip() if brand_hint else ""
+    
+    if isinstance(brand_hint, list):
+        brand_hints = [b.strip() for b in brand_hint if b.strip()]
+    elif isinstance(brand_hint, str):
+        brand_hints = [brand_hint.strip()] if brand_hint.strip() else []
+    else:
+        brand_hints = []
 
-    if not query_str and not brand_hint:
+    if not query_str and not brand_hints:
         return []
         
-    normalized_brand = normalize_str(brand_hint) if brand_hint else ""
+    normalized_brands = [normalize_str(b) for b in brand_hints] if brand_hints else []
     query_name_norm = normalize_str(query_str) # Just the name part
     
     # Full string for candidate generation (still useful to find matches)
-    full_query_str = f"{brand_hint} {query_str}".strip()
+    all_brand_str = " ".join(brand_hints)
+    full_query_str = f"{all_brand_str} {query_str}".strip()
     full_query_norm = normalize_str(full_query_str)
     
     # Generate search words from the FULL query to find candidates
     all_words = [w for w in full_query_norm.split() if len(w) > 2]
     
     # 1. Find Candidates
-    candidates = _find_candidates(collection, all_words, brand_hint=normalized_brand, limit_count=100)
+    candidates = _find_candidates(collection, all_words, brand_hints=normalized_brands, limit_count=100)
 
     # 2. Rank Candidates
     results = []
     for doc in candidates:
         # CRITICAL: Pass 'query_name_norm' (just name) and 'normalized_brand' separately
         # 'all_words' contains everything, so scoring needs to be careful (handled inside).
-        scoring = _score_candidate(doc, query_name_norm, all_words, brand_norm_hint=normalized_brand)
+        scoring = _score_candidate(doc, query_name_norm, all_words, brand_norm_hints=normalized_brands)
         
         results.append({
             "code": doc.get("code", ""),
