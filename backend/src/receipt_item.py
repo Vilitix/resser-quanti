@@ -20,6 +20,7 @@ class ReceiptItem:
     db_name: Optional[str] = None
     source: Optional[str] = None      # "mapping" | "fuzzy"
     plastic_info: Optional[Dict[str, Any]] = None
+    is_bulk: bool = False
 
     def to_dict(self) -> dict:
         d = asdict(self)
@@ -42,4 +43,5 @@ class ReceiptItem:
             "db_name": self.db_name,
             "plastic_info": self.plastic_info,
             "source": self.source or ("mapping" if self.barcode else "fuzzy"),
+            "is_bulk": self.is_bulk,
         }

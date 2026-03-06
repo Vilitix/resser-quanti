@@ -214,7 +214,7 @@ def fuzzy_enrichment_node(state: GraphState) -> Dict[str, Any]:
     t0 = time.time()
     items = state.get("items", [])
     for item in items:
-        if not item.barcode:
+        if not item.barcode and not getattr(item, 'is_bulk', False):
             matches = fuzzy_search.fuzzy_search_from_llm(item, limit=1)
             if matches:
                 item.barcode = matches[0].get("code")

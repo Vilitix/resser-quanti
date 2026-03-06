@@ -109,6 +109,7 @@ def enhance_text_with_hints(text):
 def extract_and_normalize_items(llm, enhanced_text, original_lines):
     """
     Single Combined Prompt: Extract items and normalize them using IDs to preserve raw_line.
+    Identifies bulk products (vrac).
     """
     system_prompt = """
 Tu es un expert en extraction de produits de tickets de caisse.
@@ -116,7 +117,11 @@ Je te donne un ticket où chaque ligne commence par un ID entre crochets, ex: [1
 
 TA TACHE :
 1. Identifie TOUS les articles achetés, même si le nom est en majuscules ou contient des points de suspension.
-2. Pour chaque article, génère une ligne : ID | NOM_NORMALISE | QUANTITE
+2. Pour chaque article, génère une ligne : ID | NOM_NORMALISE | QUANTITE | EST_VRAC
+
+Règles pour EST_VRAC :
+- Reponds par "OUI" UNIQUEMENT si le produit est SANS MARQUE (vendu au poids ou à la pièce) ET appartient à l'une de ces catégories spécifiques : Fruits, Légumes, Viande (boucherie), Poisson (poissonnerie), ou Boulangerie (ex: "Bananes", "Oignons", "Tomates", "Filet de poulet fermier", "Baguette", "Saumon").
+- Reponds par "NON" dans tous les autres cas (produits de marques, produits industriels, produits laitiers, traiteur, épicerie, etc.), même s'ils n'ont pas de marque évidente.
 
 Règles pour NOM_NORMALISE :
 - Ignore les prix à la fin de la ligne (ex: 1,23 ou 3.03).
@@ -126,8 +131,13 @@ Règles pour NOM_NORMALISE :
 - Donne un nom clair en français.
 
 Exemple de sortie :
-12 | Sucre blanc 1kg | 1
-15 | Sauce Pesto Barilla | 2
+12 | Sucre blanc 1kg | 1 | NON
+15 | Sauce Pesto Barilla | 2 | NON
+18 | Banane Antilles 5 | 1 | OUI
+19 | Oignon 1kg | 1 | OUI
+20 | Filet de Poulet | 1 | OUI
+21 | Baguette tradition | 1 | OUI
+22 | Yaourt nature | 4 | NON
 """
 
     try:
@@ -177,12 +187,18 @@ Exemple de sortie :
                     quantity = int(float(qty_str)) if qty_str and qty_str != "none" else 1
                 except:
                     quantity = 1
-                
+            
+            # Parse IS_BULK
+            is_bulk = False
+            if len(parts) >= 4:
+                is_bulk = parts[3].upper() == "OUI"
+
             items.append(ReceiptItem(
                 raw_line=raw_line,
                 normalized_name=norm_name,
                 brand=None,
-                quantity=quantity
+                quantity=quantity,
+                is_bulk=is_bulk
             ))
             
         return {"items": items}

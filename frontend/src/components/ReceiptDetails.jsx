@@ -164,7 +164,7 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                     </div>
 
                                     {/* Action Buttons for Fuzzy Matches */}
-                                    {isFuzzy && !confirmationStatus && (
+                                    {isFuzzy && !item.is_bulk && !confirmationStatus && (
                                         <div className="flex items-center gap-1">
                                             <button
                                                 onClick={(e) => handleConfirm(e, index, item)}
@@ -180,6 +180,12 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                             >
                                                 <X className="w-3.5 h-3.5" />
                                             </button>
+                                        </div>
+                                    )}
+
+                                    {item.is_bulk && (
+                                        <div className="flex items-center gap-1 text-[10px] font-bold text-yellow-500/80 bg-yellow-500/5 px-2 py-1 rounded uppercase">
+                                            <Scale className="w-3 h-3" /> Vrac
                                         </div>
                                     )}
 
@@ -234,7 +240,7 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                     </div>
                                     <div>
                                         <h3 className="text-sm font-bold text-white uppercase tracking-wider">Détails du produit</h3>
-                                        <p className="text-[10px] text-zinc-600 font-mono">CODE: {selectedItem.code || 'UNKNOWN'}</p>
+                                        <p className="text-[10px] text-zinc-600 font-mono">CODE: {selectedItem.is_bulk ? 'N/A' : (selectedItem.code || 'UNKNOWN')}</p>
                                     </div>
                                 </div>
                                 {rejectedItemIndex !== null && (
@@ -313,27 +319,29 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                     </div>
                                 ) : (
                                     <>
-                                        <section>
-                                            <div className="flex items-center justify-between mb-2">
-                                                <label className="text-[10px] uppercase font-bold text-zinc-600 tracking-widest">Source de données</label>
-                                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase flex items-center gap-1 ${selectedItem.source === 'mapping'
-                                                    ? 'text-blue-500/80 bg-blue-500/5'
-                                                    : 'text-purple-500/80 bg-purple-500/5'
-                                                    }`}>
-                                                    {selectedItem.source === 'mapping' ? (
-                                                        <><Database className="w-2.5 h-2.5" /> Local DB</>
-                                                    ) : (
-                                                        <><Check className="w-2.5 h-2.5" /> Fuzzy Match</>
-                                                    )}
-                                                </span>
-                                            </div>
-                                            <label className="text-[10px] uppercase font-bold text-zinc-600 tracking-widest mb-2 block">Correspondance Base de données</label>
-                                            <div className="bg-white/[0.02] rounded-xl p-4 border border-white/5">
-                                                <p className="text-xs text-zinc-400 leading-relaxed italic">
-                                                    "{selectedItem.db_name || 'Aucun résultat trouvé dans O.F.F.'}"
-                                                </p>
-                                            </div>
-                                        </section>
+                                        {!selectedItem.is_bulk && (
+                                            <section>
+                                                <div className="flex items-center justify-between mb-2">
+                                                    <label className="text-[10px] uppercase font-bold text-zinc-600 tracking-widest">Source de données</label>
+                                                    <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase flex items-center gap-1 ${selectedItem.source === 'mapping'
+                                                        ? 'text-blue-500/80 bg-blue-500/5'
+                                                        : 'text-purple-500/80 bg-purple-500/5'
+                                                        }`}>
+                                                        {selectedItem.source === 'mapping' ? (
+                                                            <><Database className="w-2.5 h-2.5" /> Local DB</>
+                                                        ) : (
+                                                            <><Check className="w-2.5 h-2.5" /> Fuzzy Match</>
+                                                        )}
+                                                    </span>
+                                                </div>
+                                                <label className="text-[10px] uppercase font-bold text-zinc-600 tracking-widest mb-2 block">Correspondance Base de données</label>
+                                                <div className="bg-white/[0.02] rounded-xl p-4 border border-white/5">
+                                                    <p className="text-xs text-zinc-400 leading-relaxed italic">
+                                                        "{selectedItem.db_name || 'Aucun résultat trouvé dans O.F.F.'}"
+                                                    </p>
+                                                </div>
+                                            </section>
+                                        )}
 
                                         {selectedItem.plastic_info?.has_plastic ? (
                                             <section className="space-y-4">
@@ -369,6 +377,14 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                                     </div>
                                                 </div>
                                             </section>
+                                        ) : selectedItem.is_bulk ? (
+                                            <div className="bg-white/[0.02] rounded-xl p-6 border border-white/5 text-center">
+                                                <div className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-3">
+                                                    <Scale className="w-5 h-5 text-yellow-500/80" />
+                                                </div>
+                                                <p className="text-xs text-yellow-500/80 font-bold uppercase">Produit en Vrac</p>
+                                                <p className="text-[10px] text-zinc-600 mt-1 uppercase">Pas qualifiable via gencod</p>
+                                            </div>
                                         ) : selectedItem.code ? (
                                             <div className="bg-white/[0.02] rounded-xl p-6 border border-white/5 text-center">
                                                 <div className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-3">
