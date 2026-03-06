@@ -1,4 +1,3 @@
-- Add a frontend functionnality to give the user the choice between upload photo or take it now 
 - add field we can sort like certain categories (fruit, legumes, etc) to speed up fuzzy matching. Can bring smart other ideas.
 - Later on we could use the csv file to train a model to predict the item / barcode from the item name on receipt.
 - Improve the UI

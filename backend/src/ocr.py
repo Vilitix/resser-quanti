@@ -1,6 +1,8 @@
 import os
 model_path = os.getenv("OCR_MODEL_PATH", "/home/arthur/models/LightOnOCR-2-1B")
 
+import math
+import difflib
 import torch
 import tempfile
 from PIL import Image
@@ -141,6 +143,86 @@ def crop_to_content(image_path: str) -> str:
         print(f"Error cropping image: {e}", flush=True)
         return image_path
 
+def split_tall_image(image_path: str, max_height: int = 2000, overlap: int = 150) -> list:
+    """
+    Splits a very tall image into overlapping vertical slices to improve OCR accuracy.
+    Returns a list of temp file paths for each slice.
+    If the image is short enough (height <= max_height), returns [image_path] unchanged.
+    Each slice overlaps the next by `overlap` pixels to avoid cutting words at boundaries.
+    """
+    try:
+        with Image.open(image_path) as img:
+            width, height = img.size
+            if height <= max_height:
+                return [image_path]
+
+            n_slices = math.ceil((height - overlap) / (max_height - overlap))
+            print(f"Image too tall ({width}x{height}px), splitting into {n_slices} slices (max_height={max_height}, overlap={overlap})...", flush=True)
+
+            slice_paths = []
+            for i in range(n_slices):
+                top = i * (max_height - overlap)
+                bottom = min(top + max_height, height)
+
+                # Re-open each time to avoid issues with seek position
+                with Image.open(image_path) as img_src:
+                    slice_img = img_src.crop((0, top, width, bottom))
+                    fd, slice_path = tempfile.mkstemp(suffix=".png")
+                    os.close(fd)
+                    slice_img.save(slice_path)
+                    slice_paths.append(slice_path)
+                    print(f"  Slice {i + 1}/{n_slices}: y={top} → y={bottom} ({bottom - top}px)", flush=True)
+
+            return slice_paths
+    except Exception as e:
+        print(f"Error splitting image: {e}", flush=True)
+        return [image_path]
+
+
+def merge_ocr_slices(texts: list, context_lines: int = 12) -> str:
+    """
+    Merges OCR texts from overlapping slices by detecting and removing the
+    duplicated lines at each junction.
+
+    For each pair of consecutive slices, it compares the last `context_lines`
+    lines of the first slice with the first `context_lines` lines of the next,
+    finds the best overlap using SequenceMatcher, and trims the duplicate region.
+    If no reliable overlap is found, the slices are joined with a simple newline.
+    """
+    if len(texts) == 1:
+        return texts[0]
+
+    merged = texts[0]
+    for next_text in texts[1:]:
+        tail = merged.strip().split('\n')[-context_lines:]
+        head = next_text.strip().split('\n')[:context_lines]
+
+        best_score = 0.0
+        best_cut = 0  # number of leading lines to drop from next_text
+
+        # Try every possible overlap size from 1 to context_lines
+        for overlap in range(1, context_lines + 1):
+            a = '\n'.join(tail[-overlap:])
+            b = '\n'.join(head[:overlap])
+            score = difflib.SequenceMatcher(None, a, b).ratio()
+            if score > best_score:
+                best_score = score
+                best_cut = overlap
+
+        if best_score >= 0.80:
+            # Drop the duplicated leading lines from the next slice
+            next_lines = next_text.strip().split('\n')
+            trimmed_next = '\n'.join(next_lines[best_cut:])
+            print(f"Slice merge: dropped {best_cut} duplicate line(s) at junction (similarity={best_score:.2f})", flush=True)
+        else:
+            trimmed_next = next_text.strip()
+            print(f"Slice merge: no clear overlap found (best score={best_score:.2f}), joining as-is", flush=True)
+
+        merged = merged.rstrip('\n') + '\n' + trimmed_next
+
+    return merged
+
+
 def run_ocr_on_image(image_path: str) -> str:
     """
     Internal helper to run the OCR model on a single image file.
@@ -258,8 +340,25 @@ def get_ocr_text(file_path: str) -> str:
         return "\n\n".join(full_text)
     
     else:
-        # Assume it's an image
-        return run_ocr_on_image(file_path)
+        # Split tall images into overlapping slices before OCR
+        slice_paths = split_tall_image(file_path)
+        is_split = len(slice_paths) > 1
+
+        if not is_split:
+            return run_ocr_on_image(file_path)
+
+        texts = []
+        for slice_path in slice_paths:
+            try:
+                texts.append(run_ocr_on_image(slice_path))
+            finally:
+                if os.path.exists(slice_path):
+                    try:
+                        os.remove(slice_path)
+                    except Exception as e:
+                        print(f"Warning: Failed to remove temp slice file {slice_path}: {e}")
+
+        return merge_ocr_slices(texts)
 
 if __name__ == "__main__":
     import sys
