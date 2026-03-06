@@ -8,6 +8,7 @@ services:
       - "8000:8000"
     volumes:
       - ./backend/src:/app
+      - ./backend/tests:/app/tests
       - ./backend/data:/data
       # Model is now built into the image
       # - /home/arthur/models/LightOnOCR-2-1B:${OCR_MODEL_PATH:-/models/LightOnOCR-2-1B}

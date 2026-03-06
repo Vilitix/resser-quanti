@@ -120,8 +120,8 @@ TA TACHE :
 2. Pour chaque article, génère une ligne : ID | NOM_NORMALISE | QUANTITE | EST_VRAC
 
 Règles pour EST_VRAC :
-- Reponds par "OUI" UNIQUEMENT si le produit est SANS MARQUE (vendu au poids ou à la pièce) ET appartient à l'une de ces catégories spécifiques : Fruits, Légumes, Viande (boucherie), Poisson (poissonnerie), ou Boulangerie (ex: "Bananes", "Oignons", "Tomates", "Filet de poulet fermier", "Baguette", "Saumon").
-- Reponds par "NON" dans tous les autres cas (produits de marques, produits industriels, produits laitiers, traiteur, épicerie, etc.), même s'ils n'ont pas de marque évidente.
+- Reponds par "OUI" UNIQUEMENT si le produit est SANS MARQUE (vendu au poids ou à la pièce) ET appartient à l'une de ces catégories spécifiques : Fruits, Légumes, ou Boulangerie (ex: "Bananes", "Oignons", "Tomates", "Baguette").
+- Reponds par "NON" dans tous les autres cas (produits de marques, produits industriels,poulet, produits laitiers, traiteur, épicerie,viande, poisson etc.), même s'ils n'ont pas de marque évidente.
 
 Règles pour NOM_NORMALISE :
 - Ignore les prix à la fin de la ligne (ex: 1,23 ou 3.03).

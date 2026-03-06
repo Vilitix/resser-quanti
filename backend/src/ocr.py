@@ -223,9 +223,61 @@ def merge_ocr_slices(texts: list, context_lines: int = 12) -> str:
     return merged
 
 
+def _run_ocr_on_prepared_image(image_path: str) -> str:
+    """
+    Low-level OCR on an already-prepared (cropped + resized) image.
+    Does NOT perform any further crop or resize — call this when the image
+    has already been pre-processed by the caller.
+    """
+    model, processor = get_ocr_model()
+    if model is None or device == "cpu":
+        return run_tesseract_ocr(image_path)
+
+    t_start = time.time()
+
+    conversation = [{"role": "user", "content": [{"type": "image", "path": image_path}]}]
+
+    inputs = processor.apply_chat_template(
+        conversation,
+        add_generation_prompt=True,
+        tokenize=True,
+        return_dict=True,
+        return_tensors="pt",
+    )
+    inputs = {k: v.to(device=device, dtype=dtype) if v.is_floating_point() else v.to(device) for k, v in inputs.items()}
+
+    timeout_seconds = 180
+    stopping_criteria = TimeLimitStoppingCriteria(timeout_seconds)
+
+    t_inference_start = time.time()
+
+    output_ids = model.generate(
+        **inputs,
+        max_new_tokens=1024,
+        do_sample=False,
+        stopping_criteria=StoppingCriteriaList([stopping_criteria])
+    )
+
+    t_inference_end = time.time()
+
+    if stopping_criteria.timed_out:
+        print(f"OCR Timeout reached (> {timeout_seconds}s). Switching to Tesseract fallback.", flush=True)
+        return run_tesseract_ocr(image_path)
+
+    generated_ids = output_ids[0, inputs["input_ids"].shape[1]:]
+    output_text = processor.decode(generated_ids, skip_special_tokens=True)
+
+    t_end = time.time()
+    # Utiliser "docker logs resser_backend" pour voir le temps pris par l'ocr
+    print(f"OCR Timing - Pre-process: {t_inference_start - t_start:.4f}s | Inference: {t_inference_end - t_inference_start:.4f}s | Decode: {t_end - t_inference_end:.4f}s", flush=True)
+
+    return output_text
+
+
 def run_ocr_on_image(image_path: str) -> str:
     """
-    Internal helper to run the OCR model on a single image file.
+    Runs OCR on a single image file.
+    Crops to content, resizes so the largest dimension ≤ 1024 px, then runs the model.
     """
     # Crop to content first
     cropped_path = crop_to_content(image_path)
@@ -236,60 +288,14 @@ def run_ocr_on_image(image_path: str) -> str:
     using_temp_resized = (resized_path != cropped_path)
 
     try:
-        model, processor = get_ocr_model()
-        if model is None or device == "cpu":
-            return run_tesseract_ocr(resized_path)
-
-        t_start = time.time()
-        
-        conversation = [{"role": "user", "content": [{"type": "image", "path": resized_path}]}]
-
-        inputs = processor.apply_chat_template(
-            conversation,
-            add_generation_prompt=True,
-            tokenize=True,
-            return_dict=True,
-            return_tensors="pt",
-        )
-        inputs = {k: v.to(device=device, dtype=dtype) if v.is_floating_point() else v.to(device) for k, v in inputs.items()}
-
-        # Define timeout
-        timeout_seconds = 180
-        stopping_criteria = TimeLimitStoppingCriteria(timeout_seconds)
-
-        t_inference_start = time.time()
-        
-        output_ids = model.generate(
-            **inputs, 
-            max_new_tokens=1024,
-            do_sample=False,
-            stopping_criteria=StoppingCriteriaList([stopping_criteria])
-        )
-        
-        t_inference_end = time.time()
-        
-        if stopping_criteria.timed_out:
-            print(f"OCR Timeout reached (> {timeout_seconds}s). Switching to Tesseract fallback.", flush=True)
-            return run_tesseract_ocr(resized_path)
-        
-        generated_ids = output_ids[0, inputs["input_ids"].shape[1]:]
-        output_text = processor.decode(generated_ids, skip_special_tokens=True)
-        
-        t_end = time.time()
-        #Utiliser "docker logs resser_backend" pour voir le temps pris par l'ocr
-        print(f"OCR Timing - Pre-process: {t_inference_start - t_start:.4f}s | Inference: {t_inference_end - t_inference_start:.4f}s | Decode: {t_end - t_inference_end:.4f}s", flush=True)
-        
-        return output_text
-        
+        return _run_ocr_on_prepared_image(resized_path)
     finally:
-        # Clean up temporary resized file if one was created
         if using_temp_resized and os.path.exists(resized_path):
             try:
                 os.remove(resized_path)
             except Exception as e:
                 print(f"Warning: Failed to remove temp resized file {resized_path}: {e}")
-        
-        # Clean up temporary cropped file if one was created
+
         if using_temp_cropped and os.path.exists(cropped_path):
             try:
                 os.remove(cropped_path)
@@ -340,25 +346,49 @@ def get_ocr_text(file_path: str) -> str:
         return "\n\n".join(full_text)
     
     else:
-        # Split tall images into overlapping slices before OCR
-        slice_paths = split_tall_image(file_path)
+        # Step 1: crop to content
+        cropped_path = crop_to_content(file_path)
+        using_temp_cropped = (cropped_path != file_path)
+
+        # Step 2: resize so the largest dimension ≤ 1024 px
+        resized_path = resize_image_for_ocr(cropped_path, max_dim=1024)
+        using_temp_resized = (resized_path != cropped_path)
+
+        # Step 3: NOW check if the resized image is still tall and split if needed
+        slice_paths = split_tall_image(resized_path)
         is_split = len(slice_paths) > 1
 
-        if not is_split:
-            return run_ocr_on_image(file_path)
+        try:
+            if not is_split:
+                # Single image — run OCR directly (already cropped + resized)
+                return _run_ocr_on_prepared_image(resized_path)
 
-        texts = []
-        for slice_path in slice_paths:
-            try:
-                texts.append(run_ocr_on_image(slice_path))
-            finally:
-                if os.path.exists(slice_path):
-                    try:
-                        os.remove(slice_path)
-                    except Exception as e:
-                        print(f"Warning: Failed to remove temp slice file {slice_path}: {e}")
+            # Multiple slices — run OCR on each without re-processing
+            texts = []
+            for slice_path in slice_paths:
+                try:
+                    texts.append(_run_ocr_on_prepared_image(slice_path))
+                finally:
+                    if os.path.exists(slice_path):
+                        try:
+                            os.remove(slice_path)
+                        except Exception as e:
+                            print(f"Warning: Failed to remove temp slice file {slice_path}: {e}")
 
-        return merge_ocr_slices(texts)
+            return merge_ocr_slices(texts)
+
+        finally:
+            if using_temp_resized and os.path.exists(resized_path):
+                try:
+                    os.remove(resized_path)
+                except Exception as e:
+                    print(f"Warning: Failed to remove temp resized file {resized_path}: {e}")
+
+            if using_temp_cropped and os.path.exists(cropped_path):
+                try:
+                    os.remove(cropped_path)
+                except Exception as e:
+                    print(f"Warning: Failed to remove temp cropped file {cropped_path}: {e}")
 
 if __name__ == "__main__":
     import sys

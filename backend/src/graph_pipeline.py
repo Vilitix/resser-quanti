@@ -215,13 +215,23 @@ def fuzzy_enrichment_node(state: GraphState) -> Dict[str, Any]:
     items = state.get("items", [])
     for item in items:
         if not item.barcode and not getattr(item, 'is_bulk', False):
+            query_name = item.normalized_name
+            query_brand = item.brand or ""
             matches = fuzzy_search.fuzzy_search_from_llm(item, limit=1)
             if matches:
-                item.barcode = matches[0].get("code")
+                best = matches[0]
+                item.barcode = best.get("code")
                 item.source = "fuzzy"
-                item.db_name = matches[0].get("product_name_fr") or matches[0].get("product_name")
-                if matches[0].get("brands"):
-                    item.brand = matches[0].get("brands")
+                item.db_name = best.get("product_name_fr") or best.get("product_name")
+                if best.get("brands"):
+                    item.brand = best.get("brands")
+                print(
+                    f"  [FUZZY HIT] '{query_name}' (brand: '{query_brand}') "
+                    f"-> '{item.db_name}' | score={best.get('score')} | details={best.get('match_details')}",
+                    flush=True
+                )
+            else:
+                print(f"  [FUZZY MISS] '{query_name}' (brand: '{query_brand}') -> no match", flush=True)
 
     return {
         "items": items,
