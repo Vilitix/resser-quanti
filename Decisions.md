@@ -52,3 +52,5 @@ This document outlines the architectural choices and optimizations implemented t
 - **Abbreviation Handling**: Integrated a store-specific abbreviation dictionary (e.g., `T.D'OR` -> `Tablette d'Or`) to bridge the gap between cryptic POS names and real product names.
 
 added text cleaning post ocr lower case sentences total phone number ... html balise 
+ameliorer cleaning 
+ajouter detection de produit en vrac 
