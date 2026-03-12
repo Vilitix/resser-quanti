@@ -79,6 +79,14 @@ mongosh off --eval '
 '
 ```
 
+#### D. Archiving / Exporting Data
+If you modify the database (e.g., adding user mappings or correcting brands) and want to persist these changes for Docker builds or backups, use `mongodump` with compression:
+
+```bash
+mongodump --db brands_db --gzip --archive=brands_db.gz
+```
+*(Replace `brands_db` with `off` if dumping the main product database).*
+
 ### 3. Download the Model
 Download the `LightOnOCR-2-1B` model from Hugging Face. You can use the `huggingface-cli`:
 

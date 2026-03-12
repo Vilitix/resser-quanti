@@ -6,15 +6,14 @@ import os
 import tempfile
 import json
 import time
-from typing import List
 
-# Import modules
+# Import the graph pipeline (single entry point)
+import graph_pipeline as Graphpipeline  # alias kept for minimal diff
+import dictionnary_ticket
+import dbtoplastic
 import ocr
 import pipelinellm
-import extract_from_ocr # Fallback method
-import fuzzy_search
-import dbtoplastic
-import dictionnary_ticket
+
 
 app = FastAPI(title="RESSER Quanti API")
 
@@ -32,23 +31,40 @@ USE_LLM = ocr.device != "cpu" and pipelinellm.Llama is not None
 if not USE_LLM:
     print("WARNING: No GPU detected. Falling back to Regex-based extraction (extract_from_ocr).")
 
-# Initialize mapping table
+# Initialize mapping table (kept for the confirm endpoint)
 mapping_table = dictionnary_ticket.load_from_csv()
 
 @app.post("/api/mapping/confirm")
 async def confirm_mapping(item_name: str, chain: str, barcode: str):
     """
     Manually confirm a mapping and save it to the CSV.
+    Returns the enriched product info for this barcode.
     """
     global mapping_table
+    # 1. Save to CSV
     dictionnary_ticket.add_to_table(mapping_table, item_name, chain, barcode)
     dictionnary_ticket.save_to_csv(mapping_table)
-    return {"status": "success", "message": f"Mapping saved for {item_name}"}
+    Graphpipeline.invalidate_mapping_cache()  # keep pipeline cache in sync
+
+    # 2. Get enriched info immediately
+    info = dbtoplastic.get_plastic_info(barcode)
+    
+    return {
+        "status": "success", 
+        "message": f"Mapping saved for {item_name}",
+        "item_update": {
+            "code": barcode,
+            "db_name": info.get("product_name") if "error" not in info else None,
+            "plastic_info": info if "error" not in info else None,
+            "source": "mapping" # User just manually mapped it
+        }
+    }
 
 @app.post("/api/upload")
 async def upload_file(file: UploadFile = File(...)):
     """
     Endpoint to upload a receipt image (PDF, JPG, PNG).
+    Delegates all processing to the LangGraph pipeline.
     Returns a stream of progress updates and finally the extracted data.
     """
     if not file.filename:
@@ -70,91 +86,69 @@ async def upload_file(file: UploadFile = File(...)):
             file.file.close()
 
     async def process_receipt():
-        global mapping_table
         try:
-            # 1. OCR Step
-            yield json.dumps({"type": "log", "message": "1/3 Analyse de l'image (OCR)..."}) + "\n"
+            yield json.dumps({"type": "log", "message": "Lancement de la pipeline d'analyse..."}) + "\n"
             t0 = time.time()
-            ocr_text = ocr.get_ocr_text(tmp_path)
-            ocr_duration = time.time() - t0
-            yield json.dumps({"type": "log", "message": f"OCR terminé en {ocr_duration:.2f}s."}) + "\n"
 
-            # 2. Extraction Step
-            t_extract_start = time.time()
-            if USE_LLM:
-                yield json.dumps({"type": "log", "message": "2/3 Extraction et normalisation (LLM - GPU)..."}) + "\n"
-                llm_result = pipelinellm.extract_info_from_ticket(ocr_text)
-                extracted_items = llm_result.get("items", [])
-                chain = llm_result.get("chain", "unknown")
-            else:
-                yield json.dumps({"type": "log", "message": "2/3 Extraction et normalisation (Regex - CPU Fallback)..."}) + "\n"
-                # Old method returns a JSON with "chain" and "items" (list of strings)
-                old_result_str = extract_from_ocr.extract_to_json(ocr_text)
-                old_result = json.loads(old_result_str)
-                chain = old_result.get("chain", "unknown")
-                raw_items = old_result.get("items", [])
-                
-                # Convert simple strings to the object format expected by enrichment
-                extracted_items = []
-                for item_name in raw_items:
-                    extracted_items.append({
-                        "raw_line": item_name,
-                        "normalized_name": item_name,
-                        "brand": None,
-                        "quantity": 1
-                    })
-            
-            extract_duration = time.time() - t_extract_start
-            yield json.dumps({"type": "log", "message": f"Extraction terminée en {extract_duration:.2f}s. {len(extracted_items)} articles identifiés."}) + "\n"
+            # Human-readable labels for each node
+            node_messages = {
+                "ocr":              "1/7 Analyse de l'image (OCR)...",
+                "clean":            "2/7 Nettoyage du texte OCR...",
+                "extract":          "3/7 Extraction & lookup des articles...",
+                "clean_post_llm":   "4/7 Nettoyage post-extraction...",
+                "mapping_lookup":   "5/7 Recherche dans la base locale...",
+                "brand_detection":  "5/7 Détection des marques...",
+                "fuzzy_enrich":     "6/7 Recherche floue des produits...",
+                "get_plastic_info": "7/7 Récupération des infos plastiques...",
+                "image_to_plastic": "7/7 Analyse visuelle du plastique (CV)...",
+            }
 
-            # 3. Enrichment Step (Mapping Table + Fuzzy + Plastic)
-            yield json.dumps({"type": "log", "message": "3/3 Recherche des informations produits..."}) + "\n"
-            enriched_items = []
-            
-            for index, item in enumerate(extracted_items):
-                raw_name = item.get("raw_line")
-                norm_name = item.get("normalized_name")
-                category = item.get("category")
 
-                # Check Mapping Table first (using raw name as per dictionary structure)
-                barcode = dictionnary_ticket.is_in_table(mapping_table, raw_name, chain)
-                
-                enrichment = {
-                    "raw_line": raw_name,
-                    "ocr_name": norm_name,
-                    "category": category,
-                    "brand": item.get("brand"),
-                    "quantity": item.get("quantity", 1),
-                    "db_name": None,
-                    "code": barcode,
-                    "plastic_info": None,
-                    "source": "mapping" if barcode else "fuzzy"
-                }
-                
-                if not barcode:
-                    # Fuzzy Search - Use LLM extracted info (Name + Brand)
-                    matches = fuzzy_search.fuzzy_search_from_llm(item, limit=1)
-                    if matches:
-                        enrichment["code"] = matches[0].get("code")
+            # Accumulate the full state from stream events
+            accumulated_state = {}
 
-                if enrichment["code"]:
-                    info = dbtoplastic.get_plastic_info(enrichment["code"])
-                    if "error" not in info:
-                        enrichment["plastic_info"] = info
-                        enrichment["db_name"] = info.get("product_name")
-                
-                enriched_items.append(enrichment)
-                yield json.dumps({"type": "log", "message": f"[{index+1}/{len(extracted_items)}] {norm_name} traité."}) + "\n"
+            for event in Graphpipeline.app_graph.stream(
+                {
+                    "path": tmp_path,
+                    "ocr_text": None,
+                    "chain": None,
+                    "items": [],
+                    "stats": {"start_time": time.time()},
+                    "error": None,
+                    "use_llm": USE_LLM,
+                },
+            ):
+                for node_name, state_update in event.items():
+                    # Merge updates into accumulated state
+                    accumulated_state.update(state_update)
 
-            # Final Result
+                    # Send a progress log
+                    msg = node_messages.get(node_name, f"Étape {node_name} terminée.")
+                    duration = ""
+                    stats = state_update.get("stats", {})
+                    for key, val in stats.items():
+                        if "duration" in key:
+                            duration = f" ({val}s)"
+                            break
+                    yield json.dumps({"type": "log", "message": f"✓ {msg}{duration}"}) + "\n"
+                    
+                    # Check for errors
+                    if state_update.get("error"):
+                        yield json.dumps({"type": "error", "message": state_update["error"]}) + "\n"
+                        return
+
+            # Build final result from accumulated state
+            items = accumulated_state.get("items", [])
+            chain = accumulated_state.get("chain", "unknown")
+            total_duration = round(time.time() - t0, 2)
+
             final_result = {
                 "chain": chain,
-                "items": enriched_items,
+                "items": [item.to_frontend_dict() for item in items],
                 "stats": {
-                    "ocr_duration": ocr_duration,
-                    "extraction_duration": extract_duration,
+                    **accumulated_state.get("stats", {}),
                     "using_gpu": USE_LLM,
-                    "total_duration": time.time() - t0
+                    "total_duration": total_duration,
                 }
             }
             yield json.dumps({"type": "result", "data": final_result}) + "\n"

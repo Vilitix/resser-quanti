@@ -42,5 +42,17 @@ ABBREVIATIONS = {
     "GEN": "Générique",
     "BIO": "Biologique",
     "BR.": "Branche",
-    "FAMIL.": "Familial"
+    "BR..": "Branche",
+    "FAMIL.": "Familial",
+    "FR.BLC": "Fromage Blanc",
+    "NAT." : "Nature",
+    "YRT": "Yaourt",
+    "T.Blanc" : "Tablier Blanc",
+    "FLEURY" : "Fleury Michon",
+    "T.AILE" : "Taureau Ailé",
+    "NRT" : "Nos Régions ont du Talent",
+    "T.D'OR" : "Tablette d'Or",
+    "FLEURY" : "fleury michon",
+    "FOURNEE DOREE" : "La fournée doree",
+    "PARM.RAPE" : "Parmesan Rapé",
 }

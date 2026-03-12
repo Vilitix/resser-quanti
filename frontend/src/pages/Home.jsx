@@ -125,11 +125,11 @@ function Home() {
                                         animate={{ opacity: 1, x: 0 }}
                                     >
                                         <span className="text-zinc-600 mr-2">
-                                            [{log.timestamp.toLocaleTimeString('fr-FR', { 
-                                                hour: '2-digit', 
-                                                minute: '2-digit', 
+                                            [{log.timestamp.toLocaleTimeString('fr-FR', {
+                                                hour: '2-digit',
+                                                minute: '2-digit',
                                                 second: '2-digit',
-                                                fractionalSecondDigits: 3 
+                                                fractionalSecondDigits: 3
                                             })}]
                                         </span>
                                         {log.message}
@@ -152,7 +152,17 @@ function Home() {
                                     <h2 className="text-[10px] font-bold text-zinc-600 uppercase tracking-[0.3em]">Résultats de l'analyse</h2>
                                     <div className="h-px flex-1 bg-zinc-800"></div>
                                 </div>
-                                <ReceiptDetails data={data} />
+                                <ReceiptDetails
+                                    data={data}
+                                    onUpdateItem={(index, updatedItem) => {
+                                        setData(prev => {
+                                            if (!prev) return prev;
+                                            const newItems = [...prev.items];
+                                            newItems[index] = { ...newItems[index], ...updatedItem };
+                                            return { ...prev, items: newItems };
+                                        });
+                                    }}
+                                />
                             </motion.section>
                         )}
                     </AnimatePresence>
