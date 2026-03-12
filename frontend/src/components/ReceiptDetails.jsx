@@ -10,6 +10,16 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
     const [rejectedItemIndex, setRejectedItemIndex] = useState(null);
     const [isScanning, setIsScanning] = useState(false);
     const [scannedBarcode, setScannedBarcode] = useState(null);
+    
+    // added for plastic manual input
+    const [showPlasticForm, setShowPlasticForm] = useState(false);
+    const [isSubmittingPlastic, setIsSubmittingPlastic] = useState(false);
+    const [plasticFormData, setPlasticFormData] = useState({
+        barcode: '',
+        material: '',
+        weight: '',
+        units: 1
+    });
 
     if (!data) return null;
 
@@ -68,6 +78,44 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
         setIsScanning(false);
         setScannedBarcode(null);
         setSelectedId(null);
+        setShowPlasticForm(false); // added to close form(for manual plastic input)
+    };
+
+    const handlePlasticSubmit = async (e) => {
+        e.preventDefault();
+        setIsSubmittingPlastic(true);
+        try {
+            const response = await fetch('/api/plastic/add', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    barcode: plasticFormData.barcode,
+                    material: plasticFormData.material,
+                    weight: parseFloat(plasticFormData.weight),
+                    units: parseInt(plasticFormData.units, 10)
+                })
+            });
+            
+            if (response.ok) {
+                const result = await response.json();
+                // Update the UI with the newly fetched plastic info
+                if (onUpdateItem) {
+                    onUpdateItem(selectedId, { 
+                        ...selectedItem, 
+                        plastic_info: result.plastic_info,
+                        code: plasticFormData.barcode 
+                    });
+                }
+                setConfirmedItems(prev => ({ ...prev, [selectedId]: 'confirmed' }));
+                resetState();
+            } else {
+                console.error("Failed to save plastic data");
+            }
+        } catch (err) {
+            console.error("Network error submitting plastic data:", err);
+        } finally {
+            setIsSubmittingPlastic(false);
+        }
     };
 
     const finalizeRejectSession = (e, index) => {
@@ -299,21 +347,99 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                                     </a>
                                                 )}
 
-                                                <div className="space-y-3">
-                                                    <button
-                                                        onClick={(e) => startScanner(e)}
-                                                        className="w-full py-3 px-4 bg-red-500/10 hover:bg-red-500/20 text-red-500 text-[10px] font-bold uppercase tracking-widest rounded-lg border border-red-500/20 transition-all flex items-center justify-center gap-2"
-                                                    >
-                                                        <Camera className="w-3.5 h-3.5" />
-                                                        Ce n'est pas mon produit
-                                                    </button>
-                                                    <button
-                                                        onClick={(e) => handleConfirm(e, selectedId, selectedItem)}
-                                                        className="w-full py-3 px-4 bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white text-[10px] font-bold uppercase tracking-widest rounded-lg border border-white/10 transition-all"
-                                                    >
-                                                        C'était en fait mon produit
-                                                    </button>
-                                                </div>
+                                                {!showPlasticForm ? (
+                                                    <div className="space-y-3">
+                                                        <button
+                                                            onClick={(e) => startScanner(e)}
+                                                            className="w-full py-3 px-4 bg-red-500/10 hover:bg-red-500/20 text-red-500 text-[10px] font-bold uppercase tracking-widest rounded-lg border border-red-500/20 transition-all flex items-center justify-center gap-2"
+                                                        >
+                                                            <Camera className="w-3.5 h-3.5" />
+                                                            Ce n'est pas mon produit
+                                                        </button>
+                                                        <button
+                                                            onClick={(e) => handleConfirm(e, selectedId, selectedItem)}
+                                                            className="w-full py-3 px-4 bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white text-[10px] font-bold uppercase tracking-widest rounded-lg border border-white/10 transition-all"
+                                                        >
+                                                            C'était en fait mon produit
+                                                        </button>
+                                                        
+                                                        <button
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setPlasticFormData(prev => ({ ...prev, barcode: selectedItem.code || '' }));
+                                                                        setShowPlasticForm(true);
+                                                                    }}
+                                                                    className="w-full py-3 px-4 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 text-[10px] font-bold uppercase tracking-widest rounded-lg border border-blue-500/20 transition-all flex items-center justify-center gap-2 mt-4"
+                                                                >
+                                                                    <Database className="w-3.5 h-3.5" />
+                                                                    Ajouter données plastique
+                                                                </button>
+                                                            </div>
+                                                    ) : (
+                                                        // ADDED: The Manual Input Form
+                                                        <form onSubmit={handlePlasticSubmit} className="space-y-4 mt-4 text-left animate-in fade-in duration-300">
+                                                            <div>
+                                                                <label className="text-[10px] font-bold text-zinc-500 uppercase">Code-barres</label>
+                                                                <input 
+                                                                    type="text" 
+                                                                    required
+                                                                    value={plasticFormData.barcode}
+                                                                    onChange={e => setPlasticFormData({...plasticFormData, barcode: e.target.value})}
+                                                                    className="w-full bg-zinc-900 border border-zinc-700 rounded-lg p-2 text-xs text-white mt-1" 
+                                                                />
+                                                            </div>
+                                                            <div>
+                                                                <label className="text-[10px] font-bold text-zinc-500 uppercase">Matériau (ex: PET, PP)</label>
+                                                                <input 
+                                                                    type="text" 
+                                                                    required
+                                                                    value={plasticFormData.material}
+                                                                    onChange={e => setPlasticFormData({...plasticFormData, material: e.target.value})}
+                                                                    className="w-full bg-zinc-900 border border-zinc-700 rounded-lg p-2 text-xs text-white mt-1" 
+                                                                />
+                                                            </div>
+                                                            <div className="grid grid-cols-2 gap-4">
+                                                                <div>
+                                                                    <label className="text-[10px] font-bold text-zinc-500 uppercase">Poids (g)</label>
+                                                                    <input 
+                                                                        type="number" 
+                                                                        step="0.1"
+                                                                        required
+                                                                        value={plasticFormData.weight}
+                                                                        onChange={e => setPlasticFormData({...plasticFormData, weight: e.target.value})}
+                                                                        className="w-full bg-zinc-900 border border-zinc-700 rounded-lg p-2 text-xs text-white mt-1" 
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="text-[10px] font-bold text-zinc-500 uppercase">Quantité</label>
+                                                                    <input 
+                                                                        type="number" 
+                                                                        min="1"
+                                                                        required
+                                                                        value={plasticFormData.units}
+                                                                        onChange={e => setPlasticFormData({...plasticFormData, units: e.target.value})}
+                                                                        className="w-full bg-zinc-900 border border-zinc-700 rounded-lg p-2 text-xs text-white mt-1" 
+                                                                    />
+                                                                </div>
+                                                            </div>
+                                                            <div className="flex gap-2 pt-2">
+                                                                <button 
+                                                                    type="button" 
+                                                                    onClick={() => setShowPlasticForm(false)}
+                                                                    className="flex-1 py-2 bg-zinc-800 text-zinc-400 text-[10px] font-bold uppercase rounded-lg"
+                                                                >
+                                                                    Annuler
+                                                                </button>
+                                                                <button 
+                                                                    type="submit" 
+                                                                    disabled={isSubmittingPlastic}
+                                                                    className="flex-1 py-2 bg-blue-600 text-white text-[10px] font-bold uppercase rounded-lg flex justify-center items-center"
+                                                                >
+                                                                    {isSubmittingPlastic ? 'Enregistrement...' : 'Sauvegarder'}
+                                                                </button>
+                                                            </div>
+                                                        </form>
+                                                    )}
                                             </section>
                                         )}
                                     </div>

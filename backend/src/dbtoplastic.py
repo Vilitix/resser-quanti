@@ -1,6 +1,7 @@
 import pymongo
 import os
 import re
+import subprocess
 
 # Module-level client singleton — MongoClient is thread-safe and connection-pooled.
 _mongo_client = None
@@ -112,6 +113,64 @@ def get_plastic_info(product_code: str) -> dict:
         "total_plastic_weight": total_plastic_weight,
         "details": plastic_details
     }
+
+
+def add_user_plastic_data(barcode: str, material: str, weight: float, units: int = 1) -> bool:
+    # Update the MongoDB product document with manual plastic data from the user.
+    try:
+        client = _get_client()
+        db = client["off"]
+        collection = db["products"]
+        # client.admin.command("ping")
+
+        # Create the new packaging entry
+        new_packaging = {
+            "material": f"en:{material.lower()}",
+            "shape": "unknown",
+            "weight_measured": weight,
+            "number_of_units": units,
+            "source": "user_input"
+        }
+        
+        # Push the new packaging data to the specific product's packagings array
+        result = collection.update_one(
+            {"code": barcode},
+            {"$push": {"packagings": new_packaging}}
+        )
+        
+        return result.modified_count > 0 or result.matched_count > 0
+    except Exception as e:
+        print(f"Error updating plastic data: {e}")
+        return False
+
+def dump_off_database():
+    # Dump the updated 'off' database to 'off_slim.gz' using mongodump.
+
+    try:
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        # Target the specific dump file mentioned by your colleague
+        dump_path = os.path.join(base_dir, "data", "off_slim.gz")
+        
+        # Ensure the data directory exists
+        os.makedirs(os.path.dirname(dump_path), exist_ok=True)
+        
+        # Execute mongodump command directly to overwrite the archive
+        cmd = [
+            "mongodump", 
+            "--db", "off", 
+            "--archive=" + dump_path, 
+            "--gzip"
+        ]
+        
+        print("Starting DB dump to off_slim.gz...", flush=True)
+        subprocess.run(cmd, check=True)
+        print("DB dump completed successfully.", flush=True)
+        
+    except subprocess.CalledProcessError as e:
+        print(f"Failed to execute mongodump command: {e}")
+    except Exception as e:
+        print(f"Error during database dump: {e}")
+
 
 if __name__ == "__main__":
     # Test with the code provided by the user

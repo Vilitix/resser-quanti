@@ -1,6 +1,7 @@
-from fastapi import FastAPI, UploadFile, File, HTTPException
+from fastapi import FastAPI, UploadFile, File, HTTPException, BackgroundTasks
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel
 import shutil
 import os
 import tempfile
@@ -58,6 +59,42 @@ async def confirm_mapping(item_name: str, chain: str, barcode: str):
             "plastic_info": info if "error" not in info else None,
             "source": "mapping" # User just manually mapped it
         }
+    }
+
+# Define the expected JSON payload structure from the frontend
+class PlasticDataInput(BaseModel):
+    barcode: str
+    material: str
+    weight: float
+    units: int = 1
+
+@app.post("/api/plastic/add")
+async def add_plastic_data(data: PlasticDataInput, background_tasks: BackgroundTasks):
+
+    # Endpoint for users to manually add plastic data when they deny a proposed product.
+    # Writes to the DB dynamically and triggers a background DB dump.
+
+    #Dynamically write into DB
+    success = dbtoplastic.add_user_plastic_data(
+        barcode=data.barcode, 
+        material=data.material, 
+        weight=data.weight, 
+        units=data.units
+    )
+    
+    if not success:
+        raise HTTPException(status_code=400, detail="Failed to update product. Barcode might not exist.")
+    
+    #Trigger the dump in the background so the user doesn't have to wait
+    background_tasks.add_task(dbtoplastic.dump_off_database)
+    
+    # Optional: Retrieve the updated info to send back to the frontend
+    updated_info = dbtoplastic.get_plastic_info(data.barcode)
+    
+    return {
+        "status": "success", 
+        "message": "Plastic data added and DB dump initiated.",
+        "plastic_info": updated_info
     }
 
 @app.post("/api/upload")

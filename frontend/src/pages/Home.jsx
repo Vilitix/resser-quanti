@@ -72,6 +72,32 @@ function Home() {
         }
     };
 
+    const triggerDebugMode = () => {
+        setIsLoading(false);
+        setData({
+            chain: "SUPERMARCHÉ MATCH (DEBUG)",
+            items: [
+                {
+                    ocr_name: "EAU MINERAL NON RECONNU",
+                    db_name: null, // failed to match with database
+                    code: null,
+                    source: "fuzzy",
+                    plastic_info: null,
+                    is_bulk: false
+                },
+                {
+                    ocr_name: "POMMES VRAC",
+                    db_name: null,
+                    code: null,
+                    source: "fuzzy",
+                    plastic_info: null,
+                    is_bulk: true
+                }
+            ]
+        });
+        setLogs([{ message: "[DEBUG] Dummie data loaded", timestamp: new Date() }]);
+    };
+
     return (
         <div className="min-h-screen py-16 px-4 sm:px-6 bg-zinc-950 text-zinc-100">
             {/* Subtle Grainy Overlay */}
@@ -114,7 +140,14 @@ function Home() {
                 <main className="space-y-24">
                     <section>
                         <FileUploader onFileSelect={handleFileUpload} isLoading={isLoading} />
-
+                        <div className="flex justify-center mt-4">
+                            <button 
+                                onClick={triggerDebugMode}
+                                className="px-4 py-2 bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-500 text-[10px] font-bold tracking-widest uppercase rounded-lg border border-yellow-500/20 transition-all"
+                            >
+                                ⚡ Mode Debug (Test UI)
+                            </button>
+                        </div>
                         {/* Logs Display */}
                         {logs.length > 0 && !data && (
                             <div className="mt-8 max-w-xl mx-auto font-mono text-xs text-zinc-500 space-y-1 bg-zinc-900/50 p-4 rounded border border-zinc-800/50">

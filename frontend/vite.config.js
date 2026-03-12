@@ -9,6 +9,7 @@ export default defineConfig({
     allowedHosts: ['fixearthur', 'localhost', '100.98.113.101'],
     proxy: {
       '/api': {
+        // target: 'http://localhost:8000',
         target: 'http://backend:8000',
         changeOrigin: true
       }
