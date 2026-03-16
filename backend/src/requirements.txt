@@ -17,3 +17,7 @@ pytesseract
 langgraph
 typing
 opencv-python
+pandas
+scikit-learn
+scipy
+joblib

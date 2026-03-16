@@ -86,6 +86,54 @@ def predict_is_plastic(model_payload: Dict[str, Any], barcode: str, mongo_uri: s
     # Return boolean (0/1 -> False/True)
     return bool(prediction[0])
 
+def predict_plastic_weight(model_payload: Dict[str, Any], barcode: str, mongo_uri: str = None) -> Union[float, None]:
+    """
+    Predict the plastic weight of a product using a regression model.
+    """
+    # 1. Fetch product data from MongoDB
+    uri = mongo_uri or os.getenv("MONGO_URI", "mongodb://localhost:27017/")
+    collection = _get_collection(uri)
+    
+    # Try finding in the packagings_with_weights collection first (likely to have better data)
+    doc = collection.find_one({"code": barcode})
+    
+    # If not found, try the main products collection
+    if not doc:
+        db = collection.database
+        doc = db["products"].find_one({"code": barcode})
+    
+    if not doc:
+        print(f"Warning: Product with barcode {barcode} not found in database.")
+        return None
+    
+    # 2. Extract features using the same logic as during training
+    df = pd.DataFrame([doc])
+    df = extract_features(df)
+    
+    # 3. Apply the fitted preprocessor
+    preprocessor = model_payload.get("preprocessor")
+    if preprocessor is None:
+        raise ValueError("Model payload is missing the 'preprocessor' key.")
+        
+    X_text = preprocessor.transform(df)
+    
+    # 4. Prepare numeric features
+    numeric_cols = model_payload.get("numeric_cols") or NUMERIC_COLS
+    numeric_data = df[numeric_cols].values.astype(float)
+    X_numeric = csr_matrix(numeric_data)
+    
+    X = hstack([X_text, X_numeric])
+    
+    # 5. Run prediction
+    model = model_payload.get("model")
+    if model is None:
+        raise ValueError("Model payload is missing the 'model' key.")
+        
+    prediction = model.predict(X)
+    
+    return float(prediction[0])
+
+
 if __name__ == "__main__":
     # Example usage:
     # if os.path.exists("best_model.joblib"):
