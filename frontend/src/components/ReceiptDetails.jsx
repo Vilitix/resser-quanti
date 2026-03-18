@@ -3,13 +3,23 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Check, X, ShoppingBag, Store, Info, Package, Scale, ChevronRight, Database, Camera, ArrowLeft } from 'lucide-react';
 import BarcodeScanner from './BarcodeScanner';
 
-export default function ReceiptDetails({ data }) {
+export default function ReceiptDetails({ data, onUpdateItem }) {
     const [selectedId, setSelectedId] = useState(null);
     const [confirmedItems, setConfirmedItems] = useState({}); // { index: 'confirmed' | 'rejected' }
 
     const [rejectedItemIndex, setRejectedItemIndex] = useState(null);
     const [isScanning, setIsScanning] = useState(false);
     const [scannedBarcode, setScannedBarcode] = useState(null);
+    
+    // added for plastic manual input
+    const [showPlasticForm, setShowPlasticForm] = useState(false);
+    const [isSubmittingPlastic, setIsSubmittingPlastic] = useState(false);
+    const [plasticFormData, setPlasticFormData] = useState({
+        barcode: '',
+        material: '',
+        weight: '',
+        units: 1
+    });
 
     if (!data) return null;
 
@@ -23,6 +33,10 @@ export default function ReceiptDetails({ data }) {
             const apiUrl = `/api/mapping/confirm?item_name=${encodeURIComponent(item.ocr_name)}&chain=${encodeURIComponent(chain)}&barcode=${encodeURIComponent(barcodeToSave)}`;
             const response = await fetch(apiUrl, { method: 'POST' });
             if (response.ok) {
+                const result = await response.json();
+                if (result.item_update && onUpdateItem) {
+                    onUpdateItem(index, result.item_update);
+                }
                 setConfirmedItems(prev => ({ ...prev, [index]: 'confirmed' }));
                 if (!skipReset) {
                     resetState();
@@ -64,6 +78,44 @@ export default function ReceiptDetails({ data }) {
         setIsScanning(false);
         setScannedBarcode(null);
         setSelectedId(null);
+        setShowPlasticForm(false); // added to close form(for manual plastic input)
+    };
+
+    const handlePlasticSubmit = async (e) => {
+        e.preventDefault();
+        setIsSubmittingPlastic(true);
+        try {
+            const response = await fetch('/api/plastic/add', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                    barcode: plasticFormData.barcode,
+                    material: plasticFormData.material,
+                    weight: parseFloat(plasticFormData.weight),
+                    units: parseInt(plasticFormData.units, 10)
+                })
+            });
+            
+            if (response.ok) {
+                const result = await response.json();
+                // Update the UI with the newly fetched plastic info
+                if (onUpdateItem) {
+                    onUpdateItem(selectedId, { 
+                        ...selectedItem, 
+                        plastic_info: result.plastic_info,
+                        code: plasticFormData.barcode 
+                    });
+                }
+                setConfirmedItems(prev => ({ ...prev, [selectedId]: 'confirmed' }));
+                resetState();
+            } else {
+                console.error("Failed to save plastic data");
+            }
+        } catch (err) {
+            console.error("Network error submitting plastic data:", err);
+        } finally {
+            setIsSubmittingPlastic(false);
+        }
     };
 
     const finalizeRejectSession = (e, index) => {
@@ -148,14 +200,19 @@ export default function ReceiptDetails({ data }) {
                                             )}
                                         </div>
                                         {item.db_name && (
-                                            <span className="text-[10px] text-zinc-600 truncate opacity-70">
+                                            <span className="text-[10px] text-zinc-600 truncate opacity-70 block">
                                                 ID: {item.db_name}
+                                            </span>
+                                        )}
+                                        {item.raw_line && (
+                                            <span className="text-[10px] text-zinc-800 truncate italic block">
+                                                Ticket: {item.raw_line}
                                             </span>
                                         )}
                                     </div>
 
                                     {/* Action Buttons for Fuzzy Matches */}
-                                    {isFuzzy && !confirmationStatus && (
+                                    {isFuzzy && !item.is_bulk && !confirmationStatus && (
                                         <div className="flex items-center gap-1">
                                             <button
                                                 onClick={(e) => handleConfirm(e, index, item)}
@@ -171,6 +228,12 @@ export default function ReceiptDetails({ data }) {
                                             >
                                                 <X className="w-3.5 h-3.5" />
                                             </button>
+                                        </div>
+                                    )}
+
+                                    {item.is_bulk && (
+                                        <div className="flex items-center gap-1 text-[10px] font-bold text-yellow-500/80 bg-yellow-500/5 px-2 py-1 rounded uppercase">
+                                            <Scale className="w-3 h-3" /> Vrac
                                         </div>
                                     )}
 
@@ -225,7 +288,7 @@ export default function ReceiptDetails({ data }) {
                                     </div>
                                     <div>
                                         <h3 className="text-sm font-bold text-white uppercase tracking-wider">Détails du produit</h3>
-                                        <p className="text-[10px] text-zinc-600 font-mono">CODE: {selectedItem.code || 'UNKNOWN'}</p>
+                                        <p className="text-[10px] text-zinc-600 font-mono">CODE: {selectedItem.is_bulk ? 'N/A' : (selectedItem.code || 'UNKNOWN')}</p>
                                     </div>
                                 </div>
                                 {rejectedItemIndex !== null && (
@@ -284,47 +347,127 @@ export default function ReceiptDetails({ data }) {
                                                     </a>
                                                 )}
 
-                                                <div className="space-y-3">
-                                                    <button
-                                                        onClick={(e) => startScanner(e)}
-                                                        className="w-full py-3 px-4 bg-red-500/10 hover:bg-red-500/20 text-red-500 text-[10px] font-bold uppercase tracking-widest rounded-lg border border-red-500/20 transition-all flex items-center justify-center gap-2"
-                                                    >
-                                                        <Camera className="w-3.5 h-3.5" />
-                                                        Ce n'est pas mon produit
-                                                    </button>
-                                                    <button
-                                                        onClick={(e) => handleConfirm(e, selectedId, selectedItem)}
-                                                        className="w-full py-3 px-4 bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white text-[10px] font-bold uppercase tracking-widest rounded-lg border border-white/10 transition-all"
-                                                    >
-                                                        C'était en fait mon produit
-                                                    </button>
-                                                </div>
+                                                {!showPlasticForm ? (
+                                                    <div className="space-y-3">
+                                                        <button
+                                                            onClick={(e) => startScanner(e)}
+                                                            className="w-full py-3 px-4 bg-red-500/10 hover:bg-red-500/20 text-red-500 text-[10px] font-bold uppercase tracking-widest rounded-lg border border-red-500/20 transition-all flex items-center justify-center gap-2"
+                                                        >
+                                                            <Camera className="w-3.5 h-3.5" />
+                                                            Ce n'est pas mon produit
+                                                        </button>
+                                                        <button
+                                                            onClick={(e) => handleConfirm(e, selectedId, selectedItem)}
+                                                            className="w-full py-3 px-4 bg-white/5 hover:bg-white/10 text-zinc-400 hover:text-white text-[10px] font-bold uppercase tracking-widest rounded-lg border border-white/10 transition-all"
+                                                        >
+                                                            C'était en fait mon produit
+                                                        </button>
+                                                        
+                                                        <button
+                                                                    onClick={(e) => {
+                                                                        e.stopPropagation();
+                                                                        setPlasticFormData(prev => ({ ...prev, barcode: selectedItem.code || '' }));
+                                                                        setShowPlasticForm(true);
+                                                                    }}
+                                                                    className="w-full py-3 px-4 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 text-[10px] font-bold uppercase tracking-widest rounded-lg border border-blue-500/20 transition-all flex items-center justify-center gap-2 mt-4"
+                                                                >
+                                                                    <Database className="w-3.5 h-3.5" />
+                                                                    Ajouter données plastique
+                                                                </button>
+                                                            </div>
+                                                    ) : (
+                                                        // ADDED: The Manual Input Form
+                                                        <form onSubmit={handlePlasticSubmit} className="space-y-4 mt-4 text-left animate-in fade-in duration-300">
+                                                            <div>
+                                                                <label className="text-[10px] font-bold text-zinc-500 uppercase">Code-barres</label>
+                                                                <input 
+                                                                    type="text" 
+                                                                    required
+                                                                    value={plasticFormData.barcode}
+                                                                    onChange={e => setPlasticFormData({...plasticFormData, barcode: e.target.value})}
+                                                                    className="w-full bg-zinc-900 border border-zinc-700 rounded-lg p-2 text-xs text-white mt-1" 
+                                                                />
+                                                            </div>
+                                                            <div>
+                                                                <label className="text-[10px] font-bold text-zinc-500 uppercase">Matériau (ex: PET, PP)</label>
+                                                                <input 
+                                                                    type="text" 
+                                                                    required
+                                                                    value={plasticFormData.material}
+                                                                    onChange={e => setPlasticFormData({...plasticFormData, material: e.target.value})}
+                                                                    className="w-full bg-zinc-900 border border-zinc-700 rounded-lg p-2 text-xs text-white mt-1" 
+                                                                />
+                                                            </div>
+                                                            <div className="grid grid-cols-2 gap-4">
+                                                                <div>
+                                                                    <label className="text-[10px] font-bold text-zinc-500 uppercase">Poids (g)</label>
+                                                                    <input 
+                                                                        type="number" 
+                                                                        step="0.1"
+                                                                        required
+                                                                        value={plasticFormData.weight}
+                                                                        onChange={e => setPlasticFormData({...plasticFormData, weight: e.target.value})}
+                                                                        className="w-full bg-zinc-900 border border-zinc-700 rounded-lg p-2 text-xs text-white mt-1" 
+                                                                    />
+                                                                </div>
+                                                                <div>
+                                                                    <label className="text-[10px] font-bold text-zinc-500 uppercase">Quantité</label>
+                                                                    <input 
+                                                                        type="number" 
+                                                                        min="1"
+                                                                        required
+                                                                        value={plasticFormData.units}
+                                                                        onChange={e => setPlasticFormData({...plasticFormData, units: e.target.value})}
+                                                                        className="w-full bg-zinc-900 border border-zinc-700 rounded-lg p-2 text-xs text-white mt-1" 
+                                                                    />
+                                                                </div>
+                                                            </div>
+                                                            <div className="flex gap-2 pt-2">
+                                                                <button 
+                                                                    type="button" 
+                                                                    onClick={() => setShowPlasticForm(false)}
+                                                                    className="flex-1 py-2 bg-zinc-800 text-zinc-400 text-[10px] font-bold uppercase rounded-lg"
+                                                                >
+                                                                    Annuler
+                                                                </button>
+                                                                <button 
+                                                                    type="submit" 
+                                                                    disabled={isSubmittingPlastic}
+                                                                    className="flex-1 py-2 bg-blue-600 text-white text-[10px] font-bold uppercase rounded-lg flex justify-center items-center"
+                                                                >
+                                                                    {isSubmittingPlastic ? 'Enregistrement...' : 'Sauvegarder'}
+                                                                </button>
+                                                            </div>
+                                                        </form>
+                                                    )}
                                             </section>
                                         )}
                                     </div>
                                 ) : (
                                     <>
-                                        <section>
-                                            <div className="flex items-center justify-between mb-2">
-                                                <label className="text-[10px] uppercase font-bold text-zinc-600 tracking-widest">Source de données</label>
-                                                <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase flex items-center gap-1 ${selectedItem.source === 'mapping'
-                                                    ? 'text-blue-500/80 bg-blue-500/5'
-                                                    : 'text-purple-500/80 bg-purple-500/5'
-                                                    }`}>
-                                                    {selectedItem.source === 'mapping' ? (
-                                                        <><Database className="w-2.5 h-2.5" /> Local DB</>
-                                                    ) : (
-                                                        <><Check className="w-2.5 h-2.5" /> Fuzzy Match</>
-                                                    )}
-                                                </span>
-                                            </div>
-                                            <label className="text-[10px] uppercase font-bold text-zinc-600 tracking-widest mb-2 block">Correspondance Base de données</label>
-                                            <div className="bg-white/[0.02] rounded-xl p-4 border border-white/5">
-                                                <p className="text-xs text-zinc-400 leading-relaxed italic">
-                                                    "{selectedItem.db_name || 'Aucun résultat trouvé dans O.F.F.'}"
-                                                </p>
-                                            </div>
-                                        </section>
+                                        {!selectedItem.is_bulk && (
+                                            <section>
+                                                <div className="flex items-center justify-between mb-2">
+                                                    <label className="text-[10px] uppercase font-bold text-zinc-600 tracking-widest">Source de données</label>
+                                                    <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded uppercase flex items-center gap-1 ${selectedItem.source === 'mapping'
+                                                        ? 'text-blue-500/80 bg-blue-500/5'
+                                                        : 'text-purple-500/80 bg-purple-500/5'
+                                                        }`}>
+                                                        {selectedItem.source === 'mapping' ? (
+                                                            <><Database className="w-2.5 h-2.5" /> Local DB</>
+                                                        ) : (
+                                                            <><Check className="w-2.5 h-2.5" /> Fuzzy Match</>
+                                                        )}
+                                                    </span>
+                                                </div>
+                                                <label className="text-[10px] uppercase font-bold text-zinc-600 tracking-widest mb-2 block">Correspondance Base de données</label>
+                                                <div className="bg-white/[0.02] rounded-xl p-4 border border-white/5">
+                                                    <p className="text-xs text-zinc-400 leading-relaxed italic">
+                                                        "{selectedItem.db_name || 'Aucun résultat trouvé dans O.F.F.'}"
+                                                    </p>
+                                                </div>
+                                            </section>
+                                        )}
 
                                         {selectedItem.plastic_info?.has_plastic ? (
                                             <section className="space-y-4">
@@ -360,6 +503,14 @@ export default function ReceiptDetails({ data }) {
                                                     </div>
                                                 </div>
                                             </section>
+                                        ) : selectedItem.is_bulk ? (
+                                            <div className="bg-white/[0.02] rounded-xl p-6 border border-white/5 text-center">
+                                                <div className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-3">
+                                                    <Scale className="w-5 h-5 text-yellow-500/80" />
+                                                </div>
+                                                <p className="text-xs text-yellow-500/80 font-bold uppercase">Produit en Vrac</p>
+                                                <p className="text-[10px] text-zinc-600 mt-1 uppercase">Pas qualifiable via gencod</p>
+                                            </div>
                                         ) : selectedItem.code ? (
                                             <div className="bg-white/[0.02] rounded-xl p-6 border border-white/5 text-center">
                                                 <div className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-3">

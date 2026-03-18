@@ -38,3 +38,19 @@ This document outlines the architectural choices and optimizations implemented t
 
 - **Dockerization**: The entire stack is containerized. 
 - **GPU Passthrough**: Supported via `nvidia-container-toolkit` for high-speed processing, while remaining fully functional in "CPU-only" mode for standard server deployments.
+
+
+## 5. Advanced OCR Pre-processing
+- **Decision**: For multi-page PDFs (typically exported from digital grocery accounts), implemented a **Black Pixel Bounding Box** cropping strategy.
+- **Rationale**: Digital exports often contain significant white margins that waste OCR compute and can lead to line-merging issues in Tesseract. LightOn OCR is also slower on multi-page documents.
+- **Mechanism**: The pipeline identifies the extreme coordinates (top, left, bottom, right) of all non-white pixels (intensity < 127), adds a 10px margin, and crops the document to this tight "content-only" rectangle.
+- **Impact**: Significant reduction in noise and processing time for digital receipts.
+
+## 6. Known Limitations & Logic
+- **OCR Engine Limitations**: Tesseract often struggles with vertical line alignment in multi-column receipts. While we tuned parameters, specialized models (LightOn) or the custom cropping logic are preferred for accuracy.
+- **Brand Lookup Expansion**: To reduce LLM burden, we maintain a dedicated brand detection node that scans for ~6000+ validated brands from OpenFoodFacts, allowing the LLM to focus on product normalization rather than brand classification.
+- **Abbreviation Handling**: Integrated a store-specific abbreviation dictionary (e.g., `T.D'OR` -> `Tablette d'Or`) to bridge the gap between cryptic POS names and real product names.
+
+added text cleaning post ocr lower case sentences total phone number ... html balise 
+ameliorer cleaning 
+ajouter detection de produit en vrac 

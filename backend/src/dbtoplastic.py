@@ -1,30 +1,38 @@
 import pymongo
 import os
 import re
+import subprocess
 
-def get_plastic_info(product_code):
+# Module-level client singleton — MongoClient is thread-safe and connection-pooled.
+_mongo_client = None
+
+def _get_client() -> pymongo.MongoClient:
+    global _mongo_client
+    if _mongo_client is None:
+        mongo_uri = os.getenv("MONGO_URI", "mongodb://localhost:27017/")
+        _mongo_client = pymongo.MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
+    return _mongo_client
+
+def get_plastic_info(product_code: str) -> dict:
     """
-    Given a product code, connects to the 'off' database and returns
-    information about the plastics used in its packaging.
+    Given a product barcode, returns information about the plastics used
+    in its packaging from the 'off' MongoDB database.
     """
     try:
-
-        # Connect to MongoDB
-        mongo_uri = os.getenv("MONGO_URI", "mongodb://localhost:27017/")
-        client = pymongo.MongoClient(mongo_uri, serverSelectionTimeoutMS=2000)
+        client = _get_client()
         db = client["off"]
         collection = db["products"]
-        
-        # Verify connection
-        client.admin.command('ping')
+        client.admin.command("ping")  # fast connection liveness check
     except Exception as e:
-        return {"error": f"Connection failed: {str(e)}"}
+        return {"error": f"Connection failed: {e}"}
 
     # Find the product by its code
     product = collection.find_one({"code": product_code})
-    
+
     if not product:
         return {"error": "Product not found"}
+
+
 
     # Define common plastic indicators in material tags
     plastic_indicators = [
@@ -105,6 +113,64 @@ def get_plastic_info(product_code):
         "total_plastic_weight": total_plastic_weight,
         "details": plastic_details
     }
+
+
+def add_user_plastic_data(barcode: str, material: str, weight: float, units: int = 1) -> bool:
+    # Update the MongoDB product document with manual plastic data from the user.
+    try:
+        client = _get_client()
+        db = client["off"]
+        collection = db["products"]
+        # client.admin.command("ping")
+
+        # Create the new packaging entry
+        new_packaging = {
+            "material": f"en:{material.lower()}",
+            "shape": "unknown",
+            "weight_measured": weight,
+            "number_of_units": units,
+            "source": "user_input"
+        }
+        
+        # Push the new packaging data to the specific product's packagings array
+        result = collection.update_one(
+            {"code": barcode},
+            {"$push": {"packagings": new_packaging}}
+        )
+        
+        return result.modified_count > 0 or result.matched_count > 0
+    except Exception as e:
+        print(f"Error updating plastic data: {e}")
+        return False
+
+def dump_off_database():
+    # Dump the updated 'off' database to 'off_slim.gz' using mongodump.
+
+    try:
+        base_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        # Target the specific dump file mentioned by your colleague
+        dump_path = os.path.join(base_dir, "data", "off_slim.gz")
+        
+        # Ensure the data directory exists
+        os.makedirs(os.path.dirname(dump_path), exist_ok=True)
+        
+        # Execute mongodump command directly to overwrite the archive
+        cmd = [
+            "mongodump", 
+            "--db", "off", 
+            "--archive=" + dump_path, 
+            "--gzip"
+        ]
+        
+        print("Starting DB dump to off_slim.gz...", flush=True)
+        subprocess.run(cmd, check=True)
+        print("DB dump completed successfully.", flush=True)
+        
+    except subprocess.CalledProcessError as e:
+        print(f"Failed to execute mongodump command: {e}")
+    except Exception as e:
+        print(f"Error during database dump: {e}")
+
 
 if __name__ == "__main__":
     # Test with the code provided by the user

@@ -1,0 +1,344 @@
+"""
+graph_pipeline.py  (renamed from Graphpipeline.py)
+
+LangGraph-based receipt processing pipeline.
+Changes vs. old file:
+  - Imports ReceiptItem from receipt_item (no LLM dependency at import time)
+  - dictionnary_ticket CSV loaded once at module level (not per-request)
+  - Error propagation guard applied after every fallible node
+  - image_to_plastic_node left as a stub (feature not yet implemented)
+"""
+
+import os
+import time
+import json
+import re
+from typing import TypedDict, List, Optional, Dict, Any
+from langgraph.graph import StateGraph, END
+
+import cleanocr
+import ocr
+import pipelinellm
+import extract_from_ocr
+import fuzzy_search
+import dbtoplastic
+import dictionnary_ticket
+import image_to_plastic
+import brand_lookup
+from receipt_item import ReceiptItem
+
+# --- Module-level CSV cache: loaded once, not per request ---
+_mapping_table: Optional[dict] = None
+
+def _get_mapping_table() -> dict:
+    global _mapping_table
+    if _mapping_table is None:
+        _mapping_table = dictionnary_ticket.load_from_csv()
+    return _mapping_table
+
+def invalidate_mapping_cache() -> None:
+    """Call this after saving changes to the CSV so the next request reloads."""
+    global _mapping_table
+    _mapping_table = None
+
+
+# ---------------------------------------------------------------------------
+# 1. Graph State
+# ---------------------------------------------------------------------------
+class GraphState(TypedDict):
+    path: str                               # Input: Path to image/pdf
+    ocr_text: Optional[str]                 # Intermediate: Raw text from OCR
+    chain: Optional[str]                    # Intermediate: Identified store (e.g. "Auchan")
+    items: List[ReceiptItem]                # The single list of items being enriched
+    stats: Dict[str, Any]                   # Logging: Durations, hardware info
+    error: Optional[str]                    # Error handling
+    use_llm: bool                           # Config: Whether to use LLM for extraction
+
+
+# ---------------------------------------------------------------------------
+# 2. Helper: error guard
+# ---------------------------------------------------------------------------
+def _has_error(state: GraphState) -> bool:
+    return bool(state.get("error"))
+
+
+# ---------------------------------------------------------------------------
+# 3. Nodes
+# ---------------------------------------------------------------------------
+def ocr_node(state: GraphState) -> Dict[str, Any]:
+    print("--- [NODE: OCR] ---", flush=True)
+    t0 = time.time()
+    try:
+        ocr_text = ocr.get_ocr_text(state["path"])
+        print(f"OCR text acquired (length: {len(ocr_text)}).\n{ocr_text}\n", flush=True)
+        return {
+            "ocr_text": ocr_text,
+            "stats": {**state.get("stats", {}), "ocr_duration": round(time.time() - t0, 2)},
+        }
+    except Exception as e:
+        print(f"OCR Error: {e}", flush=True)
+        return {"error": f"OCR Error: {e}"}
+
+
+def clean_ocr_node(state: GraphState) -> Dict[str, Any]:
+    print("--- [NODE: CLEAN OCR] ---", flush=True)
+    t0 = time.time()
+    ocr_text = state.get("ocr_text")
+    if not ocr_text:
+        return {"error": "No OCR text found for cleaning"}
+    try:
+        cleaned = cleanocr.clean_ocr_text(ocr_text)
+        print(f"Cleaned OCR text (length: {len(cleaned)}).\n{cleaned}...\n", flush=True)
+        return {
+            "ocr_text": cleaned,
+            "stats": {**state.get("stats", {}), "clean_ocr_duration": round(time.time() - t0, 2)},
+        }
+    except Exception as e:
+        print(f"Clean OCR Error: {e}", flush=True)
+        return {"error": f"Clean OCR Error: {e}"}
+
+
+def extraction_node(state: GraphState) -> Dict[str, Any]:
+    """Pure Extraction Node — calls LLM or regex depending on hardware."""
+    print("--- [NODE: EXTRACTION & LOOKUP] ---", flush=True)
+    t0 = time.time()
+    ocr_text = state.get("ocr_text")
+    if not ocr_text:
+        return {"error": "No OCR text found for extraction"}
+
+    try:
+        if state.get("use_llm", True):
+            llm_result = pipelinellm.extract_info_from_ticket(ocr_text)
+            items = llm_result.get("items", [])
+            chain = llm_result.get("chain", "unknown")
+            print(f"LLM Extraction — Chain: {chain} — {len(items)} items.", flush=True)
+            if items:
+                print(f"Sample item: {items[0]}", flush=True)
+        else:
+            old_result_str = extract_from_ocr.extract_to_json(ocr_text)
+            old_result = json.loads(old_result_str)
+            chain = old_result.get("chain", "unknown")
+            items = [
+                ReceiptItem(raw_line=it, normalized_name=it)
+                for it in old_result.get("items", [])
+            ]
+            print(f"Regex Extraction — Chain: {chain} — {len(items)} items.", flush=True)
+
+        # NOTE: mapping lookup is deferred to mapping_lookup_node, which runs after
+        # clean_post_llm. At that point normalized_name is in its final clean state,
+        # matching exactly what the user confirmed via the frontend.
+
+        return {
+            "items": items,
+            "chain": chain,
+            "stats": {**state.get("stats", {}), "extraction_duration": round(time.time() - t0, 2)},
+        }
+    except Exception as e:
+        print(f"Extraction Error: {e}", flush=True)
+        return {"error": f"Extraction Error: {e}"}
+
+
+def mapping_lookup_node(state: GraphState) -> Dict[str, Any]:
+    """Checks cleaned normalized names against the saved CSV mapping table.
+
+    Runs AFTER clean_post_llm so the name being looked up matches exactly
+    what the user confirmed via the frontend (/api/mapping/confirm sends
+    item.ocr_name = the cleaned normalized_name).
+    """
+    print("--- [NODE: MAPPING LOOKUP] ---", flush=True)
+    t0 = time.time()
+    items = state.get("items", [])
+    chain = state.get("chain", "unknown")
+    mapping_table = _get_mapping_table()
+
+    for item in items:
+        if item.barcode:  # already resolved (shouldn't happen here, but guard anyway)
+            continue
+        barcode = (
+            dictionnary_ticket.is_in_table(mapping_table, item.normalized_name, chain)
+            or dictionnary_ticket.is_in_table(mapping_table, item.raw_line, chain)
+        )
+        if barcode:
+            item.barcode = barcode
+            item.source = "mapping"
+            print(f"  [MAPPING HIT] '{item.normalized_name}' -> {barcode}", flush=True)
+
+    return {
+        "items": items,
+        "stats": {**state.get("stats", {}), "mapping_lookup_duration": round(time.time() - t0, 2)},
+    }
+
+
+
+
+def brand_detection_node(state: GraphState) -> Dict[str, Any]:
+    """Detects brands from the brands_db.brands_unique MongoDB collection."""
+    print("--- [NODE: BRAND DETECTION (DB)] ---", flush=True)
+    t0 = time.time()
+    items = state.get("items", [])
+
+    lookup = brand_lookup.BrandLookup.get_instance()
+    for item in items:
+        if not item.brand or item.brand.lower() == "none":
+            found = lookup.find_brands_in_text(item.normalized_name)
+            if not found:
+                found = lookup.find_brands_in_text(item.raw_line)
+            if found:
+                item.brand = found
+
+    return {
+        "items": items,
+        "stats": {**state.get("stats", {}), "brand_detection_duration": round(time.time() - t0, 2)},
+    }
+
+
+def clean_post_llm_node(state: GraphState) -> Dict[str, Any]:
+    print("--- [NODE: CLEAN POST LLM] ---", flush=True)
+    t0 = time.time()
+    items = state.get("items", [])
+    for item in items:
+        name = re.sub(r'^[\*\.\-\s]+', '', item.normalized_name).strip()
+        name = name.replace(',', '').replace('(', '').replace(')', '')
+        item.normalized_name = re.sub(r'\s+', ' ', name).strip()
+        if item.brand:
+            item.brand = item.brand.strip()
+
+    return {
+        "items": items,
+        "stats": {**state.get("stats", {}), "clean_post_llm_duration": round(time.time() - t0, 2)},
+    }
+
+
+def fuzzy_enrichment_node(state: GraphState) -> Dict[str, Any]:
+    print("--- [NODE: FUZZY ENRICHMENT] ---", flush=True)
+    t0 = time.time()
+    items = state.get("items", [])
+    for item in items:
+        if not item.barcode and not getattr(item, 'is_bulk', False):
+            query_name = item.normalized_name
+            query_brand = item.brand or ""
+            matches = fuzzy_search.fuzzy_search_from_llm(item, limit=1)
+            if matches:
+                best = matches[0]
+                item.barcode = best.get("code")
+                item.source = "fuzzy"
+                item.db_name = best.get("product_name_fr") or best.get("product_name")
+                if best.get("brands"):
+                    item.brand = best.get("brands")
+                print(
+                    f"  [FUZZY HIT] '{query_name}' (brand: '{query_brand}') "
+                    f"-> '{item.db_name}' | score={best.get('score')} | details={best.get('match_details')}",
+                    flush=True
+                )
+            else:
+                print(f"  [FUZZY MISS] '{query_name}' (brand: '{query_brand}') -> no match", flush=True)
+
+    return {
+        "items": items,
+        "stats": {**state.get("stats", {}), "fuzzy_enrichment_duration": round(time.time() - t0, 2)},
+    }
+
+
+def get_plastic_info_node(state: GraphState) -> Dict[str, Any]:
+    print("--- [NODE: GET PLASTIC INFO] ---", flush=True)
+    t0 = time.time()
+    items = state.get("items", [])
+    for item in items:
+        if item.barcode:
+            info = dbtoplastic.get_plastic_info(item.barcode)
+            if "error" not in info:
+                item.plastic_info = info
+                item.db_name = info.get("product_name") or item.db_name
+
+    return {
+        "items": items,
+        "stats": {**state.get("stats", {}), "get_plastic_info_duration": round(time.time() - t0, 2)},
+    }
+
+
+def image_to_plastic_node(state: GraphState) -> Dict[str, Any]:
+    """Stub — visual plastic analysis not yet implemented."""
+    print("--- [NODE: IMAGE TO PLASTIC] ---", flush=True)
+    t0 = time.time()
+    return {
+        "stats": {**state.get("stats", {}), "image_to_plastic_duration": round(time.time() - t0, 2)},
+    }
+
+
+# ---------------------------------------------------------------------------
+# 4. Flow logic
+# ---------------------------------------------------------------------------
+def check_ocr_success(state: GraphState):
+    return END if _has_error(state) else "clean"
+
+def check_error_after_clean(state: GraphState):
+    return END if _has_error(state) else "extract"
+
+def check_error_after_extract(state: GraphState):
+    return END if _has_error(state) else "clean_post_llm"
+
+def check_needed_fuzzy(state: GraphState):
+    items = state.get("items", [])
+    if not items:
+        return "fuzzy"
+    all_found = all(item.barcode is not None for item in items)
+    return "plastic" if all_found else "fuzzy"
+
+
+# ---------------------------------------------------------------------------
+# 5. Graph construction
+# ---------------------------------------------------------------------------
+workflow = StateGraph(GraphState)
+
+workflow.add_node("ocr",              ocr_node)
+workflow.add_node("clean",            clean_ocr_node)
+workflow.add_node("extract",          extraction_node)
+workflow.add_node("clean_post_llm",   clean_post_llm_node)
+workflow.add_node("mapping_lookup",   mapping_lookup_node)
+workflow.add_node("brand_detection",  brand_detection_node)
+workflow.add_node("fuzzy_enrich",     fuzzy_enrichment_node)
+workflow.add_node("get_plastic_info", get_plastic_info_node)
+workflow.add_node("image_to_plastic", image_to_plastic_node)
+
+workflow.set_entry_point("ocr")
+
+workflow.add_conditional_edges("ocr",   check_ocr_success,        {"clean":   "clean",   END: END})
+workflow.add_conditional_edges("clean", check_error_after_clean,   {"extract": "extract", END: END})
+workflow.add_conditional_edges("extract", check_error_after_extract, {"clean_post_llm": "clean_post_llm", END: END})
+
+# After cleaning: look up mapping FIRST (uses clean normalized_name), then detect brands
+workflow.add_edge("clean_post_llm",   "mapping_lookup")
+workflow.add_edge("mapping_lookup",   "brand_detection")
+
+workflow.add_conditional_edges(
+    "brand_detection",
+    check_needed_fuzzy,
+    {"fuzzy": "fuzzy_enrich", "plastic": "get_plastic_info"},
+)
+
+workflow.add_edge("fuzzy_enrich",     "get_plastic_info")
+workflow.add_edge("get_plastic_info", "image_to_plastic")
+workflow.add_edge("image_to_plastic", END)
+
+
+app_graph = workflow.compile()
+
+
+# ---------------------------------------------------------------------------
+# 6. Public runner (used by tests / CLI)
+# ---------------------------------------------------------------------------
+def run_receipt_pipeline(file_path: str, use_llm: bool = True):
+    initial_state = {
+        "path": file_path,
+        "ocr_text": None,
+        "chain": None,
+        "items": [],
+        "stats": {"start_time": time.time()},
+        "error": None,
+        "use_llm": use_llm,
+    }
+    return app_graph.invoke(initial_state)
+
+
+if __name__ == "__main__":
+    print("Graph Ready.")
