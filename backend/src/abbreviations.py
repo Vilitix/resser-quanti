@@ -55,4 +55,5 @@ ABBREVIATIONS = {
     "FLEURY" : "fleury michon",
     "FOURNEE DOREE" : "La fournée doree",
     "PARM.RAPE" : "Parmesan Rapé",
+    "DODU" : "PERE DODU"
 }

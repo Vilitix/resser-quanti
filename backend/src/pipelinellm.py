@@ -120,7 +120,7 @@ TA TACHE :
 2. Pour chaque article, génère une ligne : ID | NOM_NORMALISE | QUANTITE | EST_VRAC
 
 Règles pour EST_VRAC :
-- Reponds par "OUI" UNIQUEMENT si le produit est SANS MARQUE (vendu au poids ou à la pièce) ET appartient à l'une de ces catégories spécifiques : Fruits, Légumes, ou Boulangerie (ex: "Bananes", "Oignons", "Tomates", "Baguette").
+- Reponds par "OUI" UNIQUEMENT si le produit est SANS MARQUE (vendu au poids ou à la pièce) ET appartient à l'une de ces catégories spécifiques : Fruits, Légumes (ex: "Bananes", "Oignons", "Tomates").
 - Reponds par "NON" dans tous les autres cas (produits de marques, produits industriels,poulet, produits laitiers, traiteur, épicerie,viande, poisson etc.), même s'ils n'ont pas de marque évidente.
 
 Règles pour NOM_NORMALISE :
@@ -128,7 +128,7 @@ Règles pour NOM_NORMALISE :
 - Ignore les lignes qui ne sont pas des produits (ex: adresse du magasin, ville, nom de l'enseigne, "Début Selfscan").
 - Résous les abréviations en utilisant les suggestions entre accolades {..}.
 - Garde le poids (ex: 1kg, 200g) s'il est présent.
-- Donne un nom clair en français.
+- Donne un nom clair en français (sans modifier la marque si elle est présente en entier).
 
 Exemple de sortie :
 12 | Sucre blanc 1kg | 1 | NON
@@ -191,7 +191,7 @@ Exemple de sortie :
             # Parse IS_BULK
             is_bulk = False
             if len(parts) >= 4:
-                is_bulk = parts[3].upper() == "OUI"
+                is_bulk = "OUI" in parts[3].upper()
 
             items.append(ReceiptItem(
                 raw_line=raw_line,

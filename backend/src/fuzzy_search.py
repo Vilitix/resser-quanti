@@ -17,7 +17,7 @@ def _get_collection():
         print(f"Error connecting to MongoDB: {e}")
         return None
 
-def _find_candidates(collection, query_words, brand_hints=None, limit_count=100):
+def _find_candidates(collection, query_words, brand_hints=None, category_hint=None, limit_count=100):
     candidates = []
     seen_ids = set()
 
@@ -251,7 +251,7 @@ def _search_core(query_str, brand_hint=None, category_hint=None, limit=5):
     all_words = [w for w in full_query_norm.split() if len(w) > 2]
     
     # 1. Find Candidates
-    candidates = _find_candidates(collection, all_words, brand_hints=normalized_brands, limit_count=100)
+    candidates = _find_candidates(collection, all_words, brand_hints=normalized_brands, category_hint=category_hint, limit_count=100)
 
     # 2. Rank Candidates
     results = []
@@ -293,9 +293,11 @@ def fuzzy_search_from_llm(llm_item, limit=5):
     if hasattr(llm_item, "normalized_name"):
         name = getattr(llm_item, "normalized_name", "")
         brand = getattr(llm_item, "brand", "")
+        category = getattr(llm_item, "category", "")
     else:
         name = llm_item.get("normalized_name", "")
         brand = llm_item.get("brand", "")
+        category = llm_item.get("category", "")
     
     # If using LLM Item, we treat name and brand as distinctly useful hints
     return _search_core(name, brand_hint=brand, category_hint=category, limit=limit)

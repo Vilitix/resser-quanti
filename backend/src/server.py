@@ -166,7 +166,9 @@ async def upload_file(file: UploadFile = File(...)):
                     for key, val in stats.items():
                         if "duration" in key:
                             duration = f" ({val}s)"
-                            break
+                            # No break to get the last added duration
+
+                    print(f"[{time.strftime('%H:%M:%S')}] {node_name} finished{duration}", flush=True)
                     yield json.dumps({"type": "log", "message": f"✓ {msg}{duration}"}) + "\n"
                     
                     # Check for errors
