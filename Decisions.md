@@ -51,6 +51,61 @@ This document outlines the architectural choices and optimizations implemented t
 - **Brand Lookup Expansion**: To reduce LLM burden, we maintain a dedicated brand detection node that scans for ~6000+ validated brands from OpenFoodFacts, allowing the LLM to focus on product normalization rather than brand classification.
 - **Abbreviation Handling**: Integrated a store-specific abbreviation dictionary (e.g., `T.D'OR` -> `Tablette d'Or`) to bridge the gap between cryptic POS names and real product names.
 
-added text cleaning post ocr lower case sentences total phone number ... html balise 
-ameliorer cleaning 
-ajouter detection de produit en vrac 
+## 7. Post-OCR Text Cleaning
+
+- **Decision**: Added a text-cleaning step immediately after OCR output — lowercasing, removing phone numbers, stripping HTML tags, and normalising whitespace.
+- **Rationale**: Raw OCR often retains receipt artefacts (phone numbers, HTML entities from digital exports) that pollute downstream LLM extraction.
+- **Impact**: Improved product-name normalisation accuracy and reduced false positives in fuzzy matching.
+
+## 8. Bulk (Vrac) Product Detection
+
+- **Decision**: Added automatic detection of bulk ("en vrac") products — unpackaged fruits, vegetables, meat, fish and bakery items sold by weight or piece.
+- **Rationale**: These items are unbranded and have no barcode; running fuzzy search on them wastes compute and returns false matches.
+- **Impact**: Eliminated spurious barcode lookups for bulk items and surfaced a cleaner "N/A" in the frontend.
+
+## 9. Plastic Prediction — ML Experiments
+
+### 9.1 Classification: *Is the product packaged in plastic?*
+
+- **Dataset**: ~7 000 products from the OpenFoodFacts `packagings_with_weights` collection, each with measured packaging weights.
+- **Class balance**: ~80 % plastic → down-sampled the majority class before training.
+- **Validation**: Stratified 5-fold cross-validation (F1 weighted).
+
+| Model                | F1 (weighted)      |
+|----------------------|-------------------|
+| Dummy (most frequent)| 0.332 ± 0.000     |
+| Logistic Regression  | **0.769 ± 0.015** |
+| Random Forest        | 0.748 ± 0.010     |
+| Gradient Boosting    | 0.728 ± 0.022     |
+| Linear SVC           | 0.735 ± 0.032     |
+
+**Best model**: Logistic Regression (F1 = 0.769).
+
+### 9.2 Regression: *How much plastic (grams) does the product contain?*
+
+- **Decision**: After observing poor results when including non-plastic products (the model couldn't beat a dummy mean predictor), we restricted training to **plastic-containing products only**, dropped unweighed rows, and removed extreme outliers (P99).
+- **Additional features**: product quantity (g), number of packaging components, total units, packaging shapes and materials (TF-IDF).
+
+| Metric    | Value         |
+|-----------|---------------|
+| CV RMSE   | 8.584 ± 0.466 g |
+| Test RMSE | 7.865 g       |
+| Test MAE  | 4.922 g       |
+| Test R²   | 0.6372        |
+
+**Best model**: Random Forest.
+
+#### Sample predictions (test set)
+
+| Product                                     | Predicted (g) | Actual (g) |
+|---------------------------------------------|--------------|------------|
+| Whaou ! Cracky Crêpes chocolat et Billes    | 15.57        | 17.45      |
+| Danette expresso                            | 17.61        | 17.36      |
+| Figues Moelleuses                           | 6.70         | 6.00       |
+| Lay's MixUps goût fromage                   | 3.73         | 4.70       |
+| Raisin, Jus à base de concentré             | 37.49        | 54.24      |
+| Mon Jambon Blanc Conservation sans nitrite   | 17.83        | 16.67      |
+| Pommes de terre à chair ferme de France      | 15.64        | 12.00      |
+| 100% Pur jus multifruits, sans sucres ajoutés| 34.16       | 33.76      |
+| Gâteau des fêtes à la pâte d'amande         | 7.31         | 6.40       |
+| Rillettes du Mans                           | 16.17        | 19.30      |

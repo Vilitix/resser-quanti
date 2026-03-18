@@ -10,10 +10,11 @@ services:
       - ./backend/src:/app
       - ./backend/tests:/app/tests
       - ./backend/data:/data
+      - ./experiments:/experiments
       # Model is now built into the image
       # - /home/arthur/models/LightOnOCR-2-1B:${OCR_MODEL_PATH:-/models/LightOnOCR-2-1B}
     environment:
-      - MONGO_URI=mongodb://mongo:27017/
+      - MONGO_URI=mongodb://resser_mongo:27017/
       # Default Path is now /app/models/LightOnOCR-2-1B set in Dockerfile
       # - OCR_MODEL_PATH=${OCR_MODEL_PATH:-/models/LightOnOCR-2-1B}
     depends_on:

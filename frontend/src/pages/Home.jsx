@@ -3,7 +3,7 @@ import React, { useState } from 'react';
 /* keeping unused axios commented in case user wants it back or I should just remove it if it was unused. The original code had it but didn't use it in the snippet I saw? Wait, let's check. Line 2 was import axios. But the code used fetch. I will keep it. */
 import axios from 'axios';
 import { motion, AnimatePresence } from 'framer-motion';
-import { ScanLine } from 'lucide-react';
+import { ScanLine, Scale } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import FileUploader from '../components/FileUploader';
 import ReceiptDetails from '../components/ReceiptDetails';
@@ -12,6 +12,13 @@ function Home() {
     const [isLoading, setIsLoading] = useState(false);
     const [data, setData] = useState(null);
     const [logs, setLogs] = useState([]);
+
+    const totalPlastic = data?.items?.reduce((acc, item) => {
+        const weight = (item.estimated_plastic_weight != null && item.estimated_plastic_weight > 0)
+            ? item.estimated_plastic_weight
+            : (item.plastic_info?.total_plastic_weight || 0);
+        return acc + weight;
+    }, 0) || 0;
 
     const handleFileUpload = async (file) => {
         setIsLoading(true);
@@ -152,6 +159,31 @@ function Home() {
                                     <h2 className="text-[10px] font-bold text-zinc-600 uppercase tracking-[0.3em]">Résultats de l'analyse</h2>
                                     <div className="h-px flex-1 bg-zinc-800"></div>
                                 </div>
+
+                                <motion.div
+                                    initial={{ opacity: 0, scale: 0.95 }}
+                                    animate={{ opacity: 1, scale: 1 }}
+                                    className="mb-12 max-w-lg mx-auto p-6 bg-zinc-900/40 backdrop-blur-md rounded-2xl border border-white/5 flex items-center justify-between shadow-2xl relative overflow-hidden group"
+                                >
+                                    {/* Animated Background Glow */}
+                                    <div className="absolute -inset-24 bg-orange-500/5 blur-[100px] rounded-full group-hover:bg-orange-500/10 transition-colors duration-1000"></div>
+
+                                    <div className="flex items-center gap-4 relative z-10">
+                                        <div className="p-3 bg-orange-500/10 rounded-xl border border-orange-500/20 shadow-inner">
+                                            <Scale className="w-6 h-6 text-orange-500" />
+                                        </div>
+                                        <div>
+                                            <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-wider">Poids Total Plastique estimé (DB + IA)</h3>
+                                            <p className="text-[10px] text-zinc-600 font-mono mt-1">EMPREINTE RÉCÉPISSÉ</p>
+                                        </div>
+                                    </div>
+                                    <div className="text-right relative z-10">
+                                        <span className="text-4xl font-black text-white tabular-nums tracking-tighter">
+                                            {totalPlastic.toFixed(2)}
+                                            <span className="text-sm ml-2 opacity-40 uppercase">g</span>
+                                        </span>
+                                    </div>
+                                </motion.div>
                                 <ReceiptDetails
                                     data={data}
                                     onUpdateItem={(index, updatedItem) => {
