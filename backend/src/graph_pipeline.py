@@ -256,12 +256,73 @@ def get_plastic_info_node(state: GraphState) -> Dict[str, Any]:
     }
 
 
-def image_to_plastic_node(state: GraphState) -> Dict[str, Any]:
-    """Stub — visual plastic analysis not yet implemented."""
-    print("--- [NODE: IMAGE TO PLASTIC] ---", flush=True)
+_classification_model_payload = None
+_regression_model_payload = None
+
+def barcode_to_plastic_node(state: GraphState) -> Dict[str, Any]:
+    """Predicts if item is plastic, then predicts plastic weight using trained models."""
+    print("--- [NODE: BARCODE TO PLASTIC] ---", flush=True)
     t0 = time.time()
+    items = state.get("items", [])
+    
+    global _classification_model_payload
+    global _regression_model_payload
+
+    import glob
+    import joblib
+    import os
+
+    if _classification_model_payload is None or _regression_model_payload is None:
+        PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+        models_dir = os.path.join(PROJECT_ROOT, "experiments", "plastic_predictions", "saved_models")
+        
+        if _classification_model_payload is None:
+            files_clf = glob.glob(os.path.join(models_dir, "best_model_is_plastic_*.joblib"))
+            if files_clf:
+                latest_clf = max(files_clf, key=os.path.getctime)
+                print(f"Loading classification model: {os.path.basename(latest_clf)}", flush=True)
+                _classification_model_payload = joblib.load(latest_clf)
+            else:
+                print("No classification model found in saved_models directory.", flush=True)
+
+        if _regression_model_payload is None:
+            files_reg = glob.glob(os.path.join(models_dir, "best_model_plastic_weight_g_*.joblib"))
+            if files_reg:
+                latest_reg = max(files_reg, key=os.path.getctime)
+                print(f"Loading regression model: {os.path.basename(latest_reg)}", flush=True)
+                _regression_model_payload = joblib.load(latest_reg)
+            else:
+                print("No regression model found in saved_models directory.", flush=True)
+
+    if _classification_model_payload or _regression_model_payload:
+        from predict_plastic import predict_is_plastic, predict_plastic_weight
+        for item in items:
+            if item.barcode:
+                is_plastic_pred = False
+                
+                # 1. Classification
+                if _classification_model_payload:
+                    try:
+                        is_plastic_pred = predict_is_plastic(_classification_model_payload, item.barcode)
+                    except Exception as e:
+                        print(f"Error predicting is_plastic for {item.barcode}: {e}", flush=True)
+                
+                # Fallback to DB if we don't have the classification model but have regression
+                if not _classification_model_payload and item.plastic_info:
+                    is_plastic_pred = item.plastic_info.get("has_plastic", False)
+
+                # 2. Regression
+                if is_plastic_pred and _regression_model_payload:
+                    try:
+                        weight = predict_plastic_weight(_regression_model_payload, item.barcode)
+                        if weight is not None and weight > 0:
+                            item.estimated_plastic_weight = weight
+                    except Exception as e:
+                        print(f"Error predicting plastic weight for {item.barcode}: {e}", flush=True)
+
     return {
-        "stats": {**state.get("stats", {}), "image_to_plastic_duration": round(time.time() - t0, 2)},
+        "items": items,
+        "stats": {**state.get("stats", {}), "barcode_to_plastic_duration": round(time.time() - t0, 2)},
     }
 
 
@@ -298,7 +359,7 @@ workflow.add_node("mapping_lookup",   mapping_lookup_node)
 workflow.add_node("brand_detection",  brand_detection_node)
 workflow.add_node("fuzzy_enrich",     fuzzy_enrichment_node)
 workflow.add_node("get_plastic_info", get_plastic_info_node)
-workflow.add_node("image_to_plastic", image_to_plastic_node)
+workflow.add_node("barcode_to_plastic", barcode_to_plastic_node)
 
 workflow.set_entry_point("ocr")
 
@@ -317,8 +378,8 @@ workflow.add_conditional_edges(
 )
 
 workflow.add_edge("fuzzy_enrich",     "get_plastic_info")
-workflow.add_edge("get_plastic_info", "image_to_plastic")
-workflow.add_edge("image_to_plastic", END)
+workflow.add_edge("get_plastic_info", "barcode_to_plastic")
+workflow.add_edge("barcode_to_plastic", END)
 
 
 app_graph = workflow.compile()

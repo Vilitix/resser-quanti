@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, X, ShoppingBag, Store, Info, Package, Scale, ChevronRight, Database, Camera, ArrowLeft } from 'lucide-react';
+import { Check, X, ShoppingBag, Store, Info, Package, Scale, ChevronRight, Database, Camera, ArrowLeft, Sparkles } from 'lucide-react';
 import BarcodeScanner from './BarcodeScanner';
 
 export default function ReceiptDetails({ data, onUpdateItem }) {
@@ -492,36 +492,26 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                                         </div>
                                                     ))}
                                                 </div>
-
-                                                <div className="mt-8 pt-6 border-t border-white/5">
-                                                    <div className="flex items-center justify-between">
-                                                        <span className="text-[10px] font-bold text-zinc-600 uppercase">Poids Total Plastique</span>
-                                                        <span className="text-xl font-black text-white tabular-nums">
-                                                            {selectedItem.plastic_info.total_plastic_weight?.toFixed(2) || '0.00'}
-                                                            <span className="text-xs ml-1 opacity-40">g</span>
-                                                        </span>
-                                                    </div>
-                                                </div>
                                             </section>
                                         ) : selectedItem.is_bulk ? (
-                                            <div className="bg-white/[0.02] rounded-xl p-6 border border-white/5 text-center">
-                                                <div className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-3">
-                                                    <Scale className="w-5 h-5 text-yellow-500/80" />
-                                                </div>
-                                                <p className="text-xs text-yellow-500/80 font-bold uppercase">Produit en Vrac</p>
-                                                <p className="text-[10px] text-zinc-600 mt-1 uppercase">Pas qualifiable via gencod</p>
-                                            </div>
-                                        ) : selectedItem.code ? (
-                                            <div className="bg-white/[0.02] rounded-xl p-6 border border-white/5 text-center">
-                                                <div className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-3">
-                                                    <Check className="w-5 h-5 text-zinc-500" />
-                                                </div>
-                                                <p className="text-xs text-zinc-400 font-bold uppercase">Aucun Plastique Détecté</p>
-                                                <p className="text-[10px] text-zinc-600 mt-1 uppercase">Emballage respectueux</p>
-                                            </div>
-                                        ) : null}
-                                    </>
-                                )}
+                                             <div className="bg-white/[0.02] rounded-xl p-6 border border-white/5 text-center">
+                                                 <div className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-3">
+                                                     <Scale className="w-5 h-5 text-yellow-500/80" />
+                                                 </div>
+                                                 <p className="text-xs text-yellow-500/80 font-bold uppercase">Produit en Vrac</p>
+                                                 <p className="text-[10px] text-zinc-600 mt-1 uppercase">Pas qualifiable via gencod</p>
+                                             </div>
+                                         ) : selectedItem.code ? (
+                                             <div className="bg-white/[0.02] rounded-xl p-6 border border-white/5 text-center">
+                                                 <div className="w-10 h-10 bg-white/5 rounded-full flex items-center justify-center mx-auto mb-3">
+                                                     <Check className="w-5 h-5 text-zinc-500" />
+                                                 </div>
+                                                 <p className="text-xs text-zinc-400 font-bold uppercase">Aucun Plastique Détecté</p>
+                                                 <p className="text-[10px] text-zinc-600 mt-1 uppercase">Emballage respectueux</p>
+                                             </div>
+                                         ) : null}
+                                     </>
+                                 )}
                             </div>
                         </motion.div>
                     ) : (
