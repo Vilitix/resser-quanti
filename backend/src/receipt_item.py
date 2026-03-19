@@ -14,6 +14,7 @@ class ReceiptItem:
     normalized_name: str
     brand: Optional[str] = None
     quantity: int = 1
+    category: Optional[str] = None
 
     # Enrichment fields (populated by downstream pipeline nodes)
     barcode: Optional[str] = None
@@ -40,6 +41,7 @@ class ReceiptItem:
             "ocr_name": self.normalized_name,
             "brand": brand_val,
             "quantity": self.quantity,
+            "category": self.category,
             "code": self.barcode,
             "db_name": self.db_name,
             "plastic_info": self.plastic_info,
