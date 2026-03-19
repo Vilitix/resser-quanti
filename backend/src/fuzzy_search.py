@@ -253,6 +253,14 @@ def _search_core(query_str, brand_hint=None, category_hint=None, limit=5):
     # 1. Find Candidates
     candidates = _find_candidates(collection, all_words, brand_hints=normalized_brands, category_hint=category_hint, limit_count=100)
 
+    if not candidates and category_hint:
+        print(f"Fallback: No items in '{category_hint}'. Retrying without category filter...")
+        candidates = _find_candidates(collection, all_words, brand_hints=normalized_brands, category_hint=None, limit_count=100)
+
+    if not candidates and brand_hints:
+        print("Final Fallback: No items with brand. Retrying all...")
+        candidates = _find_candidates(collection, all_words, brand_hints=None, category_hint=None, limit_count=100)
+        
     # 2. Rank Candidates
     results = []
     for doc in candidates:

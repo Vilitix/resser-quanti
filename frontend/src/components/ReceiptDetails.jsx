@@ -26,6 +26,13 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
     const { chain, items } = data;
     const selectedItem = selectedId !== null ? items[selectedId] : null;
 
+    const groupedItems = items.reduce((acc, item, index) => {
+        const cat = item.category && item.category !== "None" ? item.category : 'Autre';
+        if (!acc[cat]) acc[cat] = [];
+        acc[cat].push({ item, originalIndex: index });
+        return acc;
+    }, {});
+
     const handleConfirm = async (e, index, item, manualBarcode = null, skipReset = false) => {
         if (e) e.stopPropagation();
         const barcodeToSave = manualBarcode || item.code;
@@ -165,102 +172,117 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                 NO_DATA_DETECTED
                             </div>
                         )}
-                        {items.map((item, index) => {
-                            const hasPlastic = item.plastic_info?.has_plastic;
-                            const isSelected = selectedId === index;
-                            const isFuzzy = item.source === 'fuzzy';
-                            const confirmationStatus = confirmedItems[index];
+                        
+                        {Object.entries(groupedItems).map(([category, categoryItems]) => (
+                            <div key={category} className="mb-8">
+                                <div className="flex items-center gap-2 mb-3 px-2">
+                                    <Sparkles className="w-4 h-4 text-zinc-500" />
+                                    <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-widest">
+                                        {category.replace(/-/g, ' ')} 
+                                    </h3>
+                                    <div className="h-px bg-white/5 flex-1 ml-2"></div>
+                                </div>
 
-                            return (
-                                <motion.button
-                                    key={index}
-                                    variants={itemAnim}
-                                    onClick={() => {
-                                        if (rejectedItemIndex !== index) {
-                                            setSelectedId(isSelected ? null : index);
-                                            setRejectedItemIndex(null);
-                                        }
-                                    }}
-                                    className={`group flex items-center gap-4 w-full text-left py-3 px-4 rounded-xl border transition-all duration-300 ${isSelected
-                                        ? 'bg-white/[0.04] border-zinc-700 shadow-sm'
-                                        : 'hover:bg-white/[0.02] border-transparent hover:border-white/5'
-                                        }`}
-                                >
-                                    <span className={`text-xs tabular-nums w-5 font-bold ${isSelected ? 'text-zinc-200' : 'text-zinc-700'}`}>
-                                        {(index + 1).toString().padStart(2, '0')}
-                                    </span>
-                                    <div className="flex flex-col flex-1 min-w-0">
-                                        <div className="flex items-center gap-2">
-                                            <span className={`text-sm truncate uppercase tracking-tight font-medium transition-colors ${isSelected ? 'text-white' : 'text-zinc-400 group-hover:text-zinc-200'
-                                                }`}>
-                                                {item.ocr_name}
-                                            </span>
-                                            {item.source === 'mapping' && (
-                                                <Database className="w-3 h-3 text-zinc-600" title="Found in local DB" />
-                                            )}
-                                        </div>
-                                        {item.db_name && (
-                                            <span className="text-[10px] text-zinc-600 truncate opacity-70 block">
-                                                ID: {item.db_name}
-                                            </span>
-                                        )}
-                                        {item.raw_line && (
-                                            <span className="text-[10px] text-zinc-800 truncate italic block">
-                                                Ticket: {item.raw_line}
-                                            </span>
-                                        )}
-                                    </div>
+                                <div className="space-y-1">
+                                    {categoryItems.map(({ item, originalIndex: index }) => {
+                                        const hasPlastic = item.plastic_info?.has_plastic;
+                                        const isSelected = selectedId === index;
+                                        const isFuzzy = item.source === 'fuzzy';
+                                        const confirmationStatus = confirmedItems[index];
 
-                                    {/* Action Buttons for Fuzzy Matches */}
-                                    {isFuzzy && !item.is_bulk && !confirmationStatus && (
-                                        <div className="flex items-center gap-1">
-                                            <button
-                                                onClick={(e) => handleConfirm(e, index, item)}
-                                                className="p-1.5 rounded-lg bg-green-500/10 hover:bg-green-500/20 text-green-500/60 hover:text-green-500 transition-colors"
-                                                title="Confirm & Save to Mapping DB"
+                                        return (
+                                            <motion.button
+                                                key={index}
+                                                variants={itemAnim}
+                                                onClick={() => {
+                                                    if (rejectedItemIndex !== index) {
+                                                        setSelectedId(isSelected ? null : index);
+                                                        setRejectedItemIndex(null);
+                                                    }
+                                                }}
+                                                className={`group flex items-center gap-4 w-full text-left py-3 px-4 rounded-xl border transition-all duration-300 ${isSelected
+                                                    ? 'bg-white/[0.04] border-zinc-700 shadow-sm'
+                                                    : 'hover:bg-white/[0.02] border-transparent hover:border-white/5'
+                                                    }`}
                                             >
-                                                <Check className="w-3.5 h-3.5" />
-                                            </button>
-                                            <button
-                                                onClick={(e) => handleRejectClick(e, index)}
-                                                className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-500/60 hover:text-red-500 transition-colors"
-                                                title="Ignore"
-                                            >
-                                                <X className="w-3.5 h-3.5" />
-                                            </button>
-                                        </div>
-                                    )}
+                                                <span className={`text-xs tabular-nums w-5 font-bold ${isSelected ? 'text-zinc-200' : 'text-zinc-700'}`}>
+                                                    {(index + 1).toString().padStart(2, '0')}
+                                                </span>
+                                                <div className="flex flex-col flex-1 min-w-0">
+                                                    <div className="flex items-center gap-2">
+                                                        <span className={`text-sm truncate uppercase tracking-tight font-medium transition-colors ${isSelected ? 'text-white' : 'text-zinc-400 group-hover:text-zinc-200'
+                                                            }`}>
+                                                            {item.ocr_name}
+                                                        </span>
+                                                        {item.source === 'mapping' && (
+                                                            <Database className="w-3 h-3 text-zinc-600" title="Found in local DB" />
+                                                        )}
+                                                    </div>
+                                                    {item.db_name && (
+                                                        <span className="text-[10px] text-zinc-600 truncate opacity-70 block">
+                                                            ID: {item.db_name}
+                                                        </span>
+                                                    )}
+                                                    {item.raw_line && (
+                                                        <span className="text-[10px] text-zinc-800 truncate italic block">
+                                                            Ticket: {item.raw_line}
+                                                        </span>
+                                                    )}
+                                                </div>
 
-                                    {item.is_bulk && (
-                                        <div className="flex items-center gap-1 text-[10px] font-bold text-yellow-500/80 bg-yellow-500/5 px-2 py-1 rounded uppercase">
-                                            <Scale className="w-3 h-3" /> Vrac
-                                        </div>
-                                    )}
+                                                {/* Action Buttons for Fuzzy Matches */}
+                                                {isFuzzy && !item.is_bulk && !confirmationStatus && (
+                                                    <div className="flex items-center gap-1">
+                                                        <button
+                                                            onClick={(e) => handleConfirm(e, index, item)}
+                                                            className="p-1.5 rounded-lg bg-green-500/10 hover:bg-green-500/20 text-green-500/60 hover:text-green-500 transition-colors"
+                                                            title="Confirm & Save to Mapping DB"
+                                                        >
+                                                            <Check className="w-3.5 h-3.5" />
+                                                        </button>
+                                                        <button
+                                                            onClick={(e) => handleRejectClick(e, index)}
+                                                            className="p-1.5 rounded-lg bg-red-500/10 hover:bg-red-500/20 text-red-500/60 hover:text-red-500 transition-colors"
+                                                            title="Ignore"
+                                                        >
+                                                            <X className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    </div>
+                                                )}
 
-                                    {confirmationStatus === 'confirmed' && (
-                                        <div className="flex items-center gap-1 text-[10px] font-bold text-green-500/80 bg-green-500/5 px-2 py-1 rounded uppercase">
-                                            <Check className="w-3 h-3" /> Saved
-                                        </div>
-                                    )}
+                                                {item.is_bulk && (
+                                                    <div className="flex items-center gap-1 text-[10px] font-bold text-yellow-500/80 bg-yellow-500/5 px-2 py-1 rounded uppercase">
+                                                        <Scale className="w-3 h-3" /> Vrac
+                                                    </div>
+                                                )}
 
-                                    {confirmationStatus === 'rejected' && (
-                                        <div className="flex items-center gap-1 text-[10px] font-bold text-red-500/80 bg-red-500/5 px-2 py-1 rounded uppercase">
-                                            <X className="w-3 h-3" /> Rejeté
-                                        </div>
-                                    )}
+                                                {confirmationStatus === 'confirmed' && (
+                                                    <div className="flex items-center gap-1 text-[10px] font-bold text-green-500/80 bg-green-500/5 px-2 py-1 rounded uppercase">
+                                                        <Check className="w-3 h-3" /> Saved
+                                                    </div>
+                                                )}
 
-                                    {hasPlastic && !isFuzzy && (
-                                        <div className="flex items-center gap-2 shrink-0">
-                                            <span className="text-[9px] font-bold text-orange-500/80 bg-orange-500/5 px-1.5 py-0.5 rounded uppercase">Plastic</span>
-                                        </div>
-                                    )}
+                                                {confirmationStatus === 'rejected' && (
+                                                    <div className="flex items-center gap-1 text-[10px] font-bold text-red-500/80 bg-red-500/5 px-2 py-1 rounded uppercase">
+                                                        <X className="w-3 h-3" /> Rejeté
+                                                    </div>
+                                                )}
 
-                                    <div className={`ml-4 transition-all duration-300 ${isSelected ? 'rotate-90 text-zinc-400' : 'opacity-0 group-hover:opacity-100 text-zinc-700'}`}>
-                                        <ChevronRight className="w-4 h-4" />
-                                    </div>
-                                </motion.button>
-                            );
-                        })}
+                                                {hasPlastic && !isFuzzy && (
+                                                    <div className="flex items-center gap-2 shrink-0">
+                                                        <span className="text-[9px] font-bold text-orange-500/80 bg-orange-500/5 px-1.5 py-0.5 rounded uppercase">Plastic</span>
+                                                    </div>
+                                                )}
+
+                                                <div className={`ml-4 transition-all duration-300 ${isSelected ? 'rotate-90 text-zinc-400' : 'opacity-0 group-hover:opacity-100 text-zinc-700'}`}>
+                                                    <ChevronRight className="w-4 h-4" />
+                                                </div>
+                                            </motion.button>
+                                        );
+                                    })}
+                                </div>
+                            </div>
+                        ))}
                     </motion.div>
                 </div>
 
