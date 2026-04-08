@@ -1,0 +1,35 @@
+Product Page Links - Right-click image to download
+====================================================
+
+1. https://world.openfoodfacts.org/product/7613404176726
+2. https://world.openfoodfacts.org/product/3256225041725
+3. https://world.openfoodfacts.org/product/3017760329798
+4. https://world.openfoodfacts.org/product/3760034770146
+5. https://world.openfoodfacts.org/product/3564700438244
+6. https://world.openfoodfacts.org/product/3560070618385
+7. https://world.openfoodfacts.org/product/3270160739127
+8. https://world.openfoodfacts.org/product/3254381049890
+9. https://world.openfoodfacts.org/product/2403086078396
+10. https://world.openfoodfacts.org/product/0029981012352
+11. https://world.openfoodfacts.org/product/3245411573669
+12. https://world.openfoodfacts.org/product/8032589293018
+13. https://world.openfoodfacts.org/product/4099200417158
+14. https://world.openfoodfacts.org/product/3033491010071
+15. https://world.openfoodfacts.org/product/3023470020016
+16. https://world.openfoodfacts.org/product/3245415141000
+17. https://world.openfoodfacts.org/product/3560070432295
+18. https://world.openfoodfacts.org/product/3560070917051
+19. https://world.openfoodfacts.org/product/3336972109081
+20. https://world.openfoodfacts.org/product/7627535713231
+21. https://world.openfoodfacts.org/product/3019081239657
+22. https://world.openfoodfacts.org/product/3560071474300
+23. https://world.openfoodfacts.org/product/3450970069069
+24. https://world.openfoodfacts.org/product/3413160100324
+25. https://world.openfoodfacts.org/product/4000430006098
+
+INSTRUCTIONS:
+1. Click each link to open the product page
+2. Right-click on the product image
+3. Select "Save image as"
+4. Save as image_1.jpg, image_2.jpg, ... image_25.jpg
+5. Place all images in: training_data/images/ folder

@@ -1,0 +1,92 @@
+Download all 25 product images from these direct links
+=======================================================
+
+Product 1 - Barcode: 7613404176726 (4.50g plastic)
+https://world.openfoodfacts.org/api/v0/product/7613404176726.json
+
+Product 2 - Barcode: 3256225041725 (4.05g plastic)
+https://world.openfoodfacts.org/api/v0/product/3256225041725.json
+
+Product 3 - Barcode: 3017760329798 (0.60g plastic)
+https://world.openfoodfacts.org/api/v0/product/3017760329798.json
+
+Product 4 - Barcode: 3760034770146 (26.72g plastic)
+https://world.openfoodfacts.org/api/v0/product/3760034770146.json
+
+Product 5 - Barcode: 3564700438244 (6.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/3564700438244.json
+
+Product 6 - Barcode: 3560070618385 (7.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/3560070618385.json
+
+Product 7 - Barcode: 3270160739127 (3.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/3270160739127.json
+
+Product 8 - Barcode: 3254381049890 (15.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/3254381049890.json
+
+Product 9 - Barcode: 2403086078396 (6.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/2403086078396.json
+
+Product 10 - Barcode: 0029981012352 (7.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/0029981012352.json
+
+Product 11 - Barcode: 3245411573669 (14.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/3245411573669.json
+
+Product 12 - Barcode: 8032589293018 (22.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/8032589293018.json
+
+Product 13 - Barcode: 4099200417158 (3.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/4099200417158.json
+
+Product 14 - Barcode: 3033491010071 (2.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/3033491010071.json
+
+Product 15 - Barcode: 3023470020016 (4.50g plastic)
+https://world.openfoodfacts.org/api/v0/product/3023470020016.json
+
+Product 16 - Barcode: 3245415141000 (10.50g plastic)
+https://world.openfoodfacts.org/api/v0/product/3245415141000.json
+
+Product 17 - Barcode: 3560070432295 (3.50g plastic)
+https://world.openfoodfacts.org/api/v0/product/3560070432295.json
+
+Product 18 - Barcode: 3560070917051 (2.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/3560070917051.json
+
+Product 19 - Barcode: 3336972109081 (1.50g plastic)
+https://world.openfoodfacts.org/api/v0/product/3336972109081.json
+
+Product 20 - Barcode: 7627535713231 (5.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/7627535713231.json
+
+Product 21 - Barcode: 3019081239657 (8.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/3019081239657.json
+
+Product 22 - Barcode: 3560071474300 (6.50g plastic)
+https://world.openfoodfacts.org/api/v0/product/3560071474300.json
+
+Product 23 - Barcode: 3450970069069 (1.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/3450970069069.json
+
+Product 24 - Barcode: 3413160100324 (2.50g plastic)
+https://world.openfoodfacts.org/api/v0/product/3413160100324.json
+
+Product 25 - Barcode: 4000430006098 (6.00g plastic)
+https://world.openfoodfacts.org/api/v0/product/4000430006098.json
+
+===============================================
+
+INSTRUCTIONS FOR MANUAL DOWNLOAD:
+1. Open each JSON API link in your browser
+2. Look for "image_url" or in "images" > "front" > "display" field
+3. Copy the image URL and download it
+4. Save as image_1.jpg, image_2.jpg, ... image_25.jpg
+5. Place all images in: training_data/images/ folder
+
+CSV FILE READY FOR AI PREDICTIONS:
+- File: training_data/products_with_plastic.csv
+- Columns: image_num, barcode, product_name, image_path, plastic_weight_g_off, plastic_weight_g_model1, plastic_weight_g_model2, notes
+- plastic_weight_g_off: Known weight from OFF database
+- plastic_weight_g_model1/model2: Fill with your AI model predictions

@@ -1,0 +1,82 @@
+Download Links for 25 Products with Plastic Packaging
+========================================================
+
+Instructions:
+1. Copy the JSON link and paste it into your browser
+2. The JSON response will contain image_url or images.front.display
+3. Save the image as image_1.jpg, image_2.jpg, etc.
+
+Product 1:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/7613404176726.json
+
+Product 2:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3256225041725.json
+
+Product 3:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3017760329798.json
+
+Product 4:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3760034770146.json
+
+Product 5:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3564700438244.json
+
+Product 6:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3560070618385.json
+
+Product 7:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3270160739127.json
+
+Product 8:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3254381049890.json
+
+Product 9:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/2403086078396.json
+
+Product 10:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/0029981012352.json
+
+Product 11:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3245411573669.json
+
+Product 12:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/8032589293018.json
+
+Product 13:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/4099200417158.json
+
+Product 14:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3033491010071.json
+
+Product 15:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3023470020016.json
+
+Product 16:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3245415141000.json
+
+Product 17:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3560070432295.json
+
+Product 18:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3560070917051.json
+
+Product 19:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3336972109081.json
+
+Product 20:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/7627535713231.json
+
+Product 21:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3019081239657.json
+
+Product 22:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3560071474300.json
+
+Product 23:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3450970069069.json
+
+Product 24:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/3413160100324.json
+
+Product 25:
+  API JSON: https://world.openfoodfacts.org/api/v0/product/4000430006098.json
