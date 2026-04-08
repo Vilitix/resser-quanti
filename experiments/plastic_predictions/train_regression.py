@@ -4,8 +4,8 @@ train_regression.py
 Baseline regression experiment: predict the total mass of plastic (in grams)
 in a product's packaging.
 
-Target: `plastic_weight_g`  (sum of weight_measured * number_of_units for all
-         plastic packaging components in the product)
+Target: `plastic_weight_g`  (sum of measured plastic component weights in the
+         product)
 
 Same dataset and feature engineering as train_baseline.py — only the models
 and evaluation metrics change (RMSE, MAE, R²).
@@ -137,6 +137,7 @@ def main():
     print(f"  Target  : {TARGET}  (grams)")
     print(f"  Max docs: {MAX_DOCS or 'all'}")
     print(f"{'='*60}\n")
+    print("[note] plastic_weight_g now sums measured plastic component weights; number_of_units remains a feature.")
 
     # balance=False: undersampling makes no sense for regression
     X, y, df, preprocessor = load_dataset(

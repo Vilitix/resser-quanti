@@ -37,8 +37,24 @@ def get_plastic_info(product_code: str) -> dict:
     # Define common plastic indicators in material tags
     plastic_indicators = [
         "plastic", "polyethylene", "polypropylene", "polystyrene", "pvc", "pet", "hdpe", "ldpe",
-        "pe-hd", "pe-ld", "pp", "ps", "pete", "pa", "pve", "polycarbonate"
+        "pe-hd", "pe-ld", "pp", "ps", "pete", "pa", "pve", "polycarbonate", "rpet"
     ]
+
+    def _is_plastic_indicator(m: str) -> bool:
+        m = m.lower()
+        if not any(ind in m for ind in plastic_indicators):
+            return False
+            
+        # If it matches a plastic indicator, check for multi-material recycling exclusions
+        # e.g. "recycle-with-plastics-metal-and-bricks"
+        if any(excl in m for excl in ["bricks", "metal", "cardboard", "paper"]):
+            # If it only matches "plastic" generics but also an exclusion, ignore it.
+            # However, if it specifies a REAL plastic type (e.g. "pet"), we keep it.
+            specific_plastics = [ind for ind in plastic_indicators if ind != "plastic"]
+            if not any(sp in m for sp in specific_plastics):
+                return False
+        
+        return True
 
     plastic_details = []
     total_plastic_units = 0
@@ -51,7 +67,7 @@ def get_plastic_info(product_code: str) -> dict:
         material = p.get("material", "").lower()
         
         # Check if the material is plastic
-        is_plastic = any(indicator in material for indicator in plastic_indicators)
+        is_plastic = _is_plastic_indicator(material)
         
         if is_plastic:
             shape = p.get("shape", "unknown")
@@ -97,7 +113,7 @@ def get_plastic_info(product_code: str) -> dict:
         materials_tags = product.get("packaging_materials_tags", [])
         for tag in materials_tags:
             tag_low = tag.lower()
-            if any(indicator in tag_low for indicator in plastic_indicators):
+            if _is_plastic_indicator(tag_low):
                 plastic_details.append({
                     "material": tag_low.replace("en:", ""),
                     "shape": "general",

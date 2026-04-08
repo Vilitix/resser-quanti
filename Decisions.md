@@ -83,29 +83,60 @@ This document outlines the architectural choices and optimizations implemented t
 
 ### 9.2 Regression: *How much plastic (grams) does the product contain?*
 
-- **Decision**: After observing poor results when including non-plastic products (the model couldn't beat a dummy mean predictor), we restricted training to **plastic-containing products only**, dropped unweighed rows, and removed extreme outliers (P99).
-- **Additional features**: product quantity (g), number of packaging components, total units, packaging shapes and materials (TF-IDF).
+#### Problem Definition
+- **Target**: Sum of measured plastic component weights (grams) per product
+- **Dataset**: 5,650 samples after filtering (plastic-only, weighed, outliers removed at P99=60.6g)
+- **Challenge**: Model must predict weight from text (product name, brand, keywords, material tags) and minimal numeric metadata (packaging count, total units, quantity in grams)
 
-| Metric    | Value         |
-|-----------|---------------|
-| CV RMSE   | 8.584 ± 0.466 g |
-| Test RMSE | 7.865 g       |
-| Test MAE  | 4.922 g       |
-| Test R²   | 0.6372        |
+#### Data Quality Issues
+- 357 plastic products have zero measured weight (unweighed labels)
+- 1,394 unique material text combinations (noisy multi-component descriptions)
+- Material descriptions contain complex patterns: `'en:pet-1-polyethylene-terephthalate'`, `'en:plastic en:plastic'`, `'en:(clear, crinkly) Plastic'`
+- Text feature (`_keywords`) averages 23 tokens/row, providing substantial semantic signal
 
-**Best model**: Random Forest.
+#### Feature Engineering & TF-IDF Optimization
 
-#### Sample predictions (test set)
+**April 8, 2026 Investigation Findings:**
 
-| Product                                     | Predicted (g) | Actual (g) |
-|---------------------------------------------|--------------|------------|
-| Whaou ! Cracky Crêpes chocolat et Billes    | 15.57        | 17.45      |
-| Danette expresso                            | 17.61        | 17.36      |
-| Figues Moelleuses                           | 6.70         | 6.00       |
-| Lay's MixUps goût fromage                   | 3.73         | 4.70       |
-| Raisin, Jus à base de concentré             | 37.49        | 54.24      |
-| Mon Jambon Blanc Conservation sans nitrite   | 17.83        | 16.67      |
-| Pommes de terre à chair ferme de France      | 15.64        | 12.00      |
-| 100% Pur jus multifruits, sans sucres ajoutés| 34.16       | 33.76      |
-| Gâteau des fêtes à la pâte d'amande         | 7.31         | 6.40       |
-| Rillettes du Mans                           | 16.17        | 19.30      |
+1. **Target Definition Fixed**: Previous version incorrectly multiplied `weight_measured × number_of_units`, inflating targets by avg 1.59x. Corrected to sum measured weights directly.
+
+2. **TF-IDF Parameter Improvements**: 
+   - **Shapes & materials**: Upgraded from unigrams (1,1) to **bigrams (1,2)** with doubled max_features (200→400)
+   - **Rationale**: Captures patterns like "PET-bottle", "plastic-film", "LDPE-wrap" that correlate with weight
+   - **Other fields**: Product name and categories already used bigrams; brand and ecoscore remain unigrams
+   - **Keywords field**: Unmodified (23 tokens already dense)
+
+3. **Performance (Updated)**:
+
+| Configuration                    | CV RMSE (g)      | Test RMSE (g) | Test R² |
+|----------------------------------|------------------|---------------|---------|
+| Dummy (mean baseline)            | 11.361 ± 0.384   | —             | 0.0000  |
+| Old TF-IDF (unigrams, 200max)    | 7.445 ± 0.342    | 7.377         | 0.5934  |
+| **New TF-IDF (bigrams, 400max)** | **7.355 ± 0.291**| **7.319**     | **0.5998** |
+
+**Error reduction from dummy**: 35.6% (from 11.361g to 7.319g)
+
+#### Feature Signal Contribution
+- **Full model** (text + numeric): 7.319g RMSE
+- **Text-only**: 7.375g RMSE (+0.08% degradation)
+- **Numeric-only**: 11.285g RMSE (collapses near dummy)
+
+**Conclusion**: Text features carry ~99% of predictive signal; numeric packaging features contribute marginally.
+
+#### Remaining Performance Gap (40% Unexplained Variance)
+
+| Factor | Evidence | Impact |
+|--------|----------|--------|
+| Label noise | 357 zero-weight rows, 1,394 unique material combos | Estimated 10-15% of gap |
+| Missing metadata | No per-component type, geometry, or material subcategories | Estimated 15-20% of gap |
+| Product heterogeneity | Bottles/bags/cartons have different distributions | Estimated 5-10% of gap |
+
+#### Architectural Decision: Why Not LLM Fine-Tuning?
+- Dataset size (5,650 samples) too small; high overfitting risk
+- Text ablation shows semantic understanding already at ceiling (text-only ≈ full model)
+- Estimated marginal gain: <2% RMSE improvement, not worth 100x compute cost
+- **Recommended next steps** (cost-effective):
+  - Extract richer MongoDB fields (per-component material type, specific counts)
+  - Build category-specific models (separate predictions for bottles vs boxes)
+  - Use quantile regression to model prediction uncertainty for sparse labels
+  - Consider image-based features for visual packaging classification

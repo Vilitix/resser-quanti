@@ -52,7 +52,7 @@ MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017/")
 PLASTIC_INDICATORS = [
     "plastic", "polyethylene", "polypropylene", "polystyrene",
     "pvc", "pet", "hdpe", "ldpe", "pe-hd", "pe-ld", "pp", "ps",
-    "pete", "pa", "pve", "polycarbonate",
+    "pete", "pa", "pve", "polycarbonate", "rpet"
 ]
 
 # ---------------------------------------------------------------------------
@@ -73,7 +73,19 @@ def _get_collection(mongo_uri: str = MONGO_URI):
 def _is_plastic(material: str) -> bool:
     if not isinstance(material, str): return False
     mat = material.lower()
-    return any(ind in mat for ind in PLASTIC_INDICATORS)
+    
+    if not any(ind in mat for ind in PLASTIC_INDICATORS):
+        return False
+        
+    # Exclusion for multi-material recycling instructions like "recycle-with-plastics-metal-and-bricks"
+    if any(excl in mat for excl in ["bricks", "metal", "cardboard", "paper"]):
+        # If it only matches "plastic" but also an exclusion, ignore it.
+        # But if specifically matches something like "PET", it's still plastic.
+        specific_plastics = [ind for ind in PLASTIC_INDICATORS if ind != "plastic"]
+        if not any(sp in mat for sp in specific_plastics):
+            return False
+            
+    return True
 
 def _parse_weight(weight_value) -> float:
     """Coerce weight to float (grams)."""
@@ -99,12 +111,10 @@ def _calculate_product_plastic(product: dict) -> tuple[int, float]:
         mat = p.get("material", "").lower()
         if _is_plastic(mat):
             has_plastic = 1
-            units = p.get("number_of_units", 1)
-            try: units = float(units)
-            except: units = 1.0
-            
             w = p.get("weight_measured") or p.get("weight")
-            total_weight += units * _parse_weight(w)
+            # The target tracks the measured weight of plastic components.
+            # Keep number_of_units as a separate feature rather than scaling the label.
+            total_weight += _parse_weight(w)
             
     # Fallback if packagings array empty but materials tags say plastic
     if not has_plastic:
@@ -232,8 +242,9 @@ def get_preprocessor():
         ("cat_tfidf",       TfidfVectorizer(ngram_range=(1, 2), max_features=1000), "categories_text"),
         ("kw_tfidf",        TfidfVectorizer(ngram_range=(1, 1), max_features=500),  "keywords_text"),
         ("eco_tfidf",       TfidfVectorizer(ngram_range=(1, 1), max_features=50),   "ecoscore_text"),
-        ("shapes_tfidf",    TfidfVectorizer(ngram_range=(1, 1), max_features=200),  "shapes_text"),
-        ("mats_tfidf",      TfidfVectorizer(ngram_range=(1, 1), max_features=200),  "materials_text"),
+        # Upgraded: shapes and materials use bigrams to capture patterns like "PET bottle", "plastic film"
+        ("shapes_tfidf",    TfidfVectorizer(ngram_range=(1, 2), max_features=400),  "shapes_text"),
+        ("mats_tfidf",      TfidfVectorizer(ngram_range=(1, 2), max_features=400),  "materials_text"),
     ], remainder="drop")
 
 NUMERIC_COLS = ["additives_n", "n_packagings", "total_units", "quantity_g"]

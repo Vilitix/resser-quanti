@@ -84,7 +84,7 @@ param_distributions = {
     'min_samples_split': [2, 5, 10],
     'min_samples_leaf': [1, 2, 4],
     'bootstrap': [True, False],
-    'criterion': ['absolute_error', 'squared_error', 'poisson', 'friedman_mse']
+    'criterion': ['absolute_error', 'squared_error']
 }
 
 random_search = RandomizedSearchCV(
