@@ -19,8 +19,7 @@ Based on the initial research rounds, here is a summary of keyword effectiveness
     - `plastic pollution`: Frequently leads to marine debris or environmental policy papers rather than packaging data.
     - `chemical recycling`: Often leads to catalyst and molecular-level research.
 - **Unsuccessful Search Combinations (No Results)**:
-    - `"Receipt" AND "Plastic" AND "estimate"`, `"household packaging waste" AND "purchase data" OR "grocery shopping"`: Yielded no results on Web of Science and other websites
-    - `"Receipt" AND "Plastic"`: Yielded no results on Web of Science, indicating that this specific intersection is not a previously covered topic in academic literature.
+    - `"Receipt" AND "Plastic" AND "estimate"`, `"household packaging waste" AND "purchase data" OR "grocery shopping"`, `"Receipt" AND "Plastic"`: Yielded no results on Web of Science and other website, indicating that these specific intersection are not previously covered topics in academic literature.
     - Material Prediction / Missing Data Imputation (`"missing value imputation" AND "product attributes" OR "packaging materials"`): Yielded no relevant results, further proving the novelty of predicting plastic characteristics directly from unstructured grocery receipts.
 - **Strategy Note**: Combining "Packaging" with "Retail" or "Sorting" yields higher precision than combining it with general AI terms like "Deep Learning" alone, which often leads to unrelated sensory food analysis.
 
