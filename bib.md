@@ -1,7 +1,7 @@
 # Literature Research Log
 
 ## Search Information
-- **Database**: Google Scholar
+- **Database**: Google Scholar, Web Of Science
 - **Search Equations**: 
   -  `"automated characterization" AND "plastic waste" AND "weight"`
   -  `"deep learning" AND "plastic packaging" AND "weight estimation"`
