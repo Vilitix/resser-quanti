@@ -18,9 +18,21 @@ Based on the initial research rounds, here is a summary of keyword effectiveness
     - `weight estimation`: High risk of retrieving aerospace or structural engineering papers (e.g., NASA aircraft mass).
     - `plastic pollution`: Frequently leads to marine debris or environmental policy papers rather than packaging data.
     - `chemical recycling`: Often leads to catalyst and molecular-level research.
+- **Unsuccessful Search Combinations (No Results)**:
+    - `"Receipt" AND "Plastic" AND "estimate"`, `"household packaging waste" AND "purchase data" OR "grocery shopping"`: Yielded no results on Web of Science and other websites
+    - `"Receipt" AND "Plastic"`: Yielded no results on Web of Science, indicating that this specific intersection is not a previously covered topic in academic literature.
+    - Material Prediction / Missing Data Imputation (`"missing value imputation" AND "product attributes" OR "packaging materials"`): Yielded no relevant results, further proving the novelty of predicting plastic characteristics directly from unstructured grocery receipts.
 - **Strategy Note**: Combining "Packaging" with "Retail" or "Sorting" yields higher precision than combining it with general AI terms like "Deep Learning" alone, which often leads to unrelated sensory food analysis.
 
 ## Paper Analysis (Near or Far)
+
+### [Near] Customer response to carbon labelling of groceries (Vanclay, Jerome K; Shortiss, John; Aulsebrook, Scott Gillespie, Angus M; et al., 2011)
+- **Relation**: Direct / Near.
+- **Why**: This paper is crucial to justify the need for our application. It demonstrates that just as consumers responded positively to CO2 emission labels and adjusted their purchasing habits, providing clear metrics on the plastic quantity of their purchases will likely drive a similar positive reaction and behavioral change.
+- **Utility**: Provides a foundational justification for the project's existence and societal/environmental value.
+- **Link**: [PDF Link](https://researchportal.scu.edu.au/esploro/outputs/journalArticle/Customer-response-to-carbon-labelling-of/991012821742902368/filesAndLinks?index=0)
+- **Database**: Google Scholar
+- **Search Equations**: `"retail transaction data" OR "point-of-sale data" AND "environmental impact"`
 
 ### [Near] Sorting Efficiency of Rigid Polyolefin Packaging Waste (Morhardt et al., 2024)
 - **Relation**: Direct.
