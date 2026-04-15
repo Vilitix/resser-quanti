@@ -1,9 +1,10 @@
 services:
   backend:
-    deploy:
-      resources:
-        reservations:
-          devices:
-            - driver: nvidia
-              count: 1
-              capabilities: [ gpu ]
+    build:
+      args:
+        GPU_BUILD: "1"
+        INSTALL_MODELS: "1"
+    gpus: all
+    environment:
+      - NVIDIA_VISIBLE_DEVICES=all
+      - NVIDIA_DRIVER_CAPABILITIES=compute,utility

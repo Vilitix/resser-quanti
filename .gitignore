@@ -2,3 +2,6 @@
 __pycache__/
 /memo/
 *.joblib
+cleandataset/data/final_dataset
+*.json
+*.jsonl

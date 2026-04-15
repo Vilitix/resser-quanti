@@ -1,4 +1,6 @@
 FROM python:3.12-slim
+ARG GPU_BUILD=0
+ARG INSTALL_MODELS=0
 WORKDIR /app
 
 # Install system dependencies
@@ -18,25 +20,34 @@ COPY requirements.txt .
 # Install dependencies including huggingface_hub for model downloads
 RUN pip install --no-cache-dir -r requirements.txt huggingface_hub
 
-# Install specific llama-cpp-python from JamePeng's release
-# Using the exact URL provided by the user (Python 3.12, CUDA 12.8)
-RUN pip install --no-cache-dir https://github.com/JamePeng/llama-cpp-python/releases/download/v0.3.24-cu128-Basic-linux-20260208/llama_cpp_python-0.3.24+cu128.basic-cp312-cp312-linux_x86_64.whl
+# Make the CUDA runtime libraries visible when the GPU variant is built.
+# The directories are harmless on CPU-only builds.
+ENV LD_LIBRARY_PATH=/usr/local/lib/python3.12/site-packages/nvidia/cu12/lib:/usr/local/lib/python3.12/site-packages/nvidia/cudnn/lib:/usr/local/nvidia/lib64
+
+# GPU build: upgrade PyTorch to the CUDA 12.8 wheels and install the matching
+# llama-cpp-python wheel. CPU builds skip this block entirely.
+RUN if [ "$GPU_BUILD" = "1" ]; then \
+            pip install --no-cache-dir --index-url https://download.pytorch.org/whl/cu128 \
+                torch==2.10.0+cu128 torchvision==0.25.0+cu128 && \
+            pip install --no-cache-dir https://github.com/JamePeng/llama-cpp-python/releases/download/v0.3.35-cu128-Basic-linux-20260406/llama_cpp_python-0.3.35+cu128.basic-cp312-cp312-linux_x86_64.whl; \
+        fi
 
 # Pre-download models to include them in the image
 # 1. OCR Model (LightOn)
-RUN python -c "from transformers import LightOnOcrForConditionalGeneration, LightOnOcrProcessor; \
-    model_id = 'lightonai/LightOnOCR-2-1B'; \
-    save_dir = '/models/LightOnOCR-2-1B'; \
-    LightOnOcrForConditionalGeneration.from_pretrained(model_id).save_pretrained(save_dir); \
-    LightOnOcrProcessor.from_pretrained(model_id).save_pretrained(save_dir);"
+RUN if [ "$INSTALL_MODELS" = "1" ]; then \
+            python -c "from huggingface_hub import snapshot_download; \
+            snapshot_download(repo_id='lightonai/LightOnOCR-2-1B', local_dir='/models/LightOnOCR-2-1B', local_dir_use_symlinks=False);"; \
+        fi
 
 # 2. LLM Model (Ministral)
 # Download specific GGUF file as requested using a python snippet to avoid PATH issues
-RUN python -c "from huggingface_hub import hf_hub_download; \
-    hf_hub_download(repo_id='unsloth/Ministral-3-8B-Instruct-2512-GGUF', \
-    filename='Ministral-3-8B-Instruct-2512-Q4_K_M.gguf', \
-    local_dir='/models/Ministral', \
-    local_dir_use_symlinks=False)"
+RUN if [ "$INSTALL_MODELS" = "1" ]; then \
+            python -c "from huggingface_hub import hf_hub_download; \
+            hf_hub_download(repo_id='unsloth/Ministral-3-8B-Instruct-2512-GGUF', \
+            filename='Ministral-3-8B-Instruct-2512-Q4_K_M.gguf', \
+            local_dir='/models/Ministral', \
+            local_dir_use_symlinks=False)"; \
+        fi
 
 # Copy original application code
 COPY . .
@@ -46,7 +57,8 @@ EXPOSE 8000
 
 # Environment variables
 ENV MONGO_URI="mongodb://mongo:27017/"
-ENV OCR_MODEL_PATH="/models/LightOnOCR-2-1B"
+ENV OCR_MODEL_PATH="lightonai/LightOnOCR-2-1B"
+ENV OCR_MODEL_ID="lightonai/LightOnOCR-2-1B"
 ENV LLM_MODEL_PATH="/models/Ministral/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf"
 
 # Run the application

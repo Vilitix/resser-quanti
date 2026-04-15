@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Packaging Validator</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, Cantarell, sans-serif;
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            min-height: 100vh;
+            padding: 20px;
+        }
+
+        .container {
+            max-width: 1200px;
+            margin: 0 auto;
+        }
+
+        header {
+            text-align: center;
+            color: white;
+            margin-bottom: 30px;
+        }
+
+        header h1 {
+            font-size: 2.5em;
+            margin-bottom: 10px;
+        }
+
+        header p {
+            font-size: 1.1em;
+            opacity: 0.9;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+            gap: 15px;
+            margin-bottom: 30px;
+        }
+
+        .stat-card {
+            background: white;
+            padding: 20px;
+            border-radius: 10px;
+            text-align: center;
+            box-shadow: 0 4px 6px rgba(0, 0, 0, 0.1);
+        }
+
+        .stat-card .number {
+            font-size: 2em;
+            font-weight: bold;
+            color: #667eea;
+        }
+
+        .stat-card .label {
+            color: #666;
+            font-size: 0.9em;
+            margin-top: 5px;
+        }
+
+        .main-content {
+            display: grid;
+            grid-template-columns: 1fr 1fr;
+            gap: 30px;
+            margin-bottom: 30px;
+        }
+
+        @media (max-width: 1024px) {
+            .main-content {
+                grid-template-columns: 1fr;
+            }
+        }
+
+        .card {
+            background: white;
+            border-radius: 15px;
+            padding: 30px;
+            box-shadow: 0 8px 16px rgba(0, 0, 0, 0.2);
+        }
+
+        .card h2 {
+            margin-bottom: 20px;
+            color: #333;
+            font-size: 1.5em;
+        }
+
+        .product-info {
+            margin-bottom: 20px;
+        }
+
+        .product-info .field {
+            margin-bottom: 15px;
+        }
+
+        .product-info .label {
+            font-weight: bold;
+            color: #667eea;
+            font-size: 0.9em;
+            text-transform: uppercase;
+            letter-spacing: 0.5px;
+        }
+
+        .product-info .value {
+            color: #333;
+            font-size: 1.1em;
+            margin-top: 5px;
+            padding: 8px 12px;
+            background: #f5f5f5;
+            border-radius: 5px;
+        }
+
+        .packaging-list {
+            margin-bottom: 20px;
+        }
+
+        .packaging-item {
+            background: #f9f9f9;
+            padding: 12px;
+            border-left: 4px solid #667eea;
+            margin-bottom: 10px;
+            border-radius: 5px;
+        }
+
+        .packaging-item strong {
+            color: #667eea;
+        }
+
+        .image-container {
+            width: 100%;
+            height: 400px;
+            background: #f0f0f0;
+            border-radius: 10px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            overflow: hidden;
+            margin-bottom: 20px;
+            position: relative;
+            touch-action: pan-y;
+            user-select: none;
+            cursor: grab;
+            transition: transform 0.18s ease, box-shadow 0.18s ease;
+            will-change: transform;
+        }
+
+        .image-container img {
+            max-width: 100%;
+            max-height: 100%;
+            object-fit: contain;
+        }
+
+        .image-container.loading {
+            background: #f0f0f0;
+        }
+
+        .image-container.loading::after {
+            content: "Loading image...";
+            color: #999;
+            font-size: 1.1em;
+        }
+
+        .image-container.no-image {
+            background: #f5f5f5;
+        }
+
+        .image-container.no-image::after {
+            content: "No image available";
+            color: #999;
+            font-size: 1.1em;
+        }
+
+        .image-container.swiping {
+            cursor: grabbing;
+        }
+
+        .image-container.swipe-keep {
+            box-shadow: 0 0 0 3px rgba(72, 187, 120, 0.25), 0 18px 30px rgba(72, 187, 120, 0.18);
+        }
+
+        .image-container.swipe-dump {
+            box-shadow: 0 0 0 3px rgba(245, 101, 101, 0.25), 0 18px 30px rgba(245, 101, 101, 0.18);
+        }
+
+        .image-container.swipe-out-keep {
+            transform: translateX(-140vw) rotate(-12deg) !important;
+            opacity: 0;
+        }
+
+        .image-container.swipe-out-dump {
+            transform: translateX(140vw) rotate(12deg) !important;
+            opacity: 0;
+        }
+
+        .swipe-hint {
+            margin: -6px 0 18px;
+            text-align: center;
+            color: #666;
+            font-size: 0.9em;
+        }
+
+        .swipe-hint strong {
+            color: #333;
+        }
+
+        .image-error {
+            padding: 18px;
+            color: #7a2d2d;
+            background: #fff5f5;
+            border: 1px solid #f2c4c4;
+            border-radius: 8px;
+            font-size: 0.95em;
+            line-height: 1.45;
+            white-space: pre-wrap;
+            text-align: left;
+            width: 100%;
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            justify-content: center;
+            flex-wrap: wrap;
+        }
+
+        button {
+            padding: 15px 30px;
+            font-size: 1.1em;
+            border: none;
+            border-radius: 8px;
+            cursor: pointer;
+            transition: all 0.3s ease;
+            font-weight: bold;
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+
+        .btn-keep {
+            background: linear-gradient(135deg, #48bb78 0%, #38a169 100%);
+            color: white;
+            flex: 1;
+            min-width: 150px;
+        }
+
+        .btn-keep:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 15px rgba(72, 187, 120, 0.3);
+        }
+
+        .btn-keep:active {
+            transform: translateY(0);
+        }
+
+        .btn-dump {
+            background: linear-gradient(135deg, #f56565 0%, #e53e3e 100%);
+            color: white;
+            flex: 1;
+            min-width: 150px;
+        }
+
+        .btn-dump:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 15px rgba(245, 101, 101, 0.3);
+        }
+
+        .btn-dump:active {
+            transform: translateY(0);
+        }
+
+        .btn-next {
+            background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+            color: white;
+            width: 100%;
+        }
+
+        .btn-next:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 8px 15px rgba(102, 126, 234, 0.3);
+        }
+
+        .btn-next:active {
+            transform: translateY(0);
+        }
+
+        button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+            transform: none;
+        }
+
+        .message {
+            padding: 15px;
+            border-radius: 8px;
+            margin-bottom: 20px;
+            animation: slideIn 0.3s ease;
+        }
+
+        @keyframes slideIn {
+            from {
+                transform: translateY(-10px);
+                opacity: 0;
+            }
+            to {
+                transform: translateY(0);
+                opacity: 1;
+            }
+        }
+
+        .message.success {
+            background: #c6f6d5;
+            color: #22543d;
+            border-left: 4px solid #48bb78;
+        }
+
+        .message.error {
+            background: #fed7d7;
+            color: #742a2a;
+            border-left: 4px solid #f56565;
+        }
+
+        .message.info {
+            background: #bee3f8;
+            color: #2c5282;
+            border-left: 4px solid #4299e1;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 40px;
+            color: #999;
+        }
+
+        .spinner {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #667eea;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 1s linear infinite;
+            margin: 0 auto 20px;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        footer {
+            text-align: center;
+            color: white;
+            padding: 20px;
+            opacity: 0.8;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <header>
+            <h1>📦 Packaging Validator</h1>
+            <p>Verify plastic packaging items and build a clean dataset</p>
+        </header>
+
+        <div class="stats" id="stats">
+            <div class="stat-card">
+                <div class="number" id="stat-kept">0</div>
+                <div class="label">Kept</div>
+            </div>
+            <div class="stat-card">
+                <div class="number" id="stat-dumped">0</div>
+                <div class="label">Dumped</div>
+            </div>
+            <div class="stat-card">
+                <div class="number" id="stat-total">0</div>
+                <div class="label">Total Processed</div>
+            </div>
+            <div class="stat-card">
+                <div class="number" id="stat-available">0</div>
+                <div class="label">Available</div>
+            </div>
+        </div>
+
+        <div id="message-container"></div>
+
+        <div class="main-content">
+            <div class="card">
+                <h2>📸 Product Image</h2>
+                <div class="image-container loading" id="imageContainer">
+                </div>
+                <div class="swipe-hint">Swipe <strong>left</strong> to keep, swipe <strong>right</strong> to dump</div>
+            </div>
+
+            <div class="card">
+                <h2>📋 Product Details</h2>
+                <div class="product-info" id="productInfo">
+                    <div class="loading">
+                        <div class="spinner"></div>
+                        <p>Loading product...</p>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <div class="card">
+            <div class="controls" id="controls">
+                <button class="btn-keep" id="btnKeep" disabled>✓ KEEP</button>
+                <button class="btn-dump" id="btnDump" disabled>✗ DUMP</button>
+            </div>
+            <button class="btn-next" id="btnNext">Load Next Item</button>
+        </div>
+
+        <footer>
+            <p>Cleaned dataset will be saved to: <strong>packagings_with_weights_cleaned</strong></p>
+            <p>Images will be stored in: <strong>final_dataset/</strong></p>
+        </footer>
+    </div>
+
+    <script>
+        let currentItem = null;
+        let swipeState = {
+            active: false,
+            startX: 0,
+            startY: 0,
+            currentX: 0,
+            pointerId: null,
+            locked: false,
+        };
+
+        const SWIPE_THRESHOLD = 120;
+        const SWIPE_ROTATION = 14;
+
+        async function loadStats() {
+            try {
+                const response = await fetch("/api/stats");
+                const data = await response.json();
+                if (data.success) {
+                    document.getElementById("stat-kept").textContent = data.kept;
+                    document.getElementById("stat-dumped").textContent = data.dumped;
+                    document.getElementById("stat-total").textContent = data.total_processed;
+                    document.getElementById("stat-available").textContent = data.total_available;
+                }
+            } catch (error) {
+                console.error("Error loading stats:", error);
+            }
+        }
+
+        async function loadNextItem() {
+            const btnNext = document.getElementById("btnNext");
+            const btnKeep = document.getElementById("btnKeep");
+            const btnDump = document.getElementById("btnDump");
+            const productInfo = document.getElementById("productInfo");
+            const imageContainer = document.getElementById("imageContainer");
+
+            btnNext.disabled = true;
+            btnKeep.disabled = true;
+            btnDump.disabled = true;
+            productInfo.innerHTML = '<div class="loading"><div class="spinner"></div><p>Loading product...</p></div>';
+            imageContainer.className = "image-container loading";
+            imageContainer.style.transform = "";
+            imageContainer.innerHTML = "";
+
+            try {
+                const response = await fetch("/api/next-item");
+                const data = await response.json();
+
+                if (!data.success) {
+                    showMessage(data.message, "info");
+                    productInfo.innerHTML = '<p style="text-align: center; color: #999;">No more items to process!</p>';
+                    return;
+                }
+
+                currentItem = data.item;
+
+                // Display image
+                if (currentItem.image) {
+                    imageContainer.className = "image-container";
+                    imageContainer.style.transform = "";
+                    imageContainer.innerHTML = `<img src="${currentItem.image}" alt="Product barcode ${currentItem.barcode}">`;
+                } else {
+                    imageContainer.className = "image-container no-image";
+                    imageContainer.style.transform = "";
+                    imageContainer.innerHTML = currentItem.image_error
+                        ? `<div class="image-error">${escapeHtml(currentItem.image_error)}</div>`
+                        : "";
+                }
+
+                // Display product info
+                let html = `
+                    <div class="field">
+                        <div class="label">Product Name</div>
+                        <div class="value">${escapeHtml(currentItem.product_name)}</div>
+                    </div>
+                    <div class="field">
+                        <div class="label">Brands</div>
+                        <div class="value">${escapeHtml(currentItem.brands)}</div>
+                    </div>
+                    <div class="field">
+                        <div class="label">Barcode</div>
+                        <div class="value">${escapeHtml(currentItem.barcode)}</div>
+                    </div>
+                    <div class="field">
+                        <div class="label">Quantity</div>
+                        <div class="value">${escapeHtml(currentItem.quantity)}</div>
+                    </div>
+                `;
+
+                if (currentItem.packaging_info && currentItem.packaging_info.length > 0) {
+                    html += '<div class="packaging-list"><div class="label">Packaging Details</div>';
+                    currentItem.packaging_info.forEach((pkg, idx) => {
+                        html += `
+                            <div class="packaging-item">
+                                <div><strong>Material:</strong> ${escapeHtml(pkg.material)}</div>
+                                <div><strong>Number of units:</strong> ${escapeHtml(pkg.number_of_units)}</div>
+                                <div><strong>Weight:</strong> ${escapeHtml(pkg.weight)}</div>
+                                ${pkg.shape ? `<div><strong>Shape:</strong> ${escapeHtml(pkg.shape)}</div>` : ''}
+                            </div>
+                        `;
+                    });
+                    html += '</div>';
+                }
+
+                productInfo.innerHTML = html;
+                btnNext.disabled = false;
+                btnKeep.disabled = false;
+                btnDump.disabled = false;
+                resetSwipeState();
+
+            } catch (error) {
+                console.error("Error loading item:", error);
+                showMessage("Error loading item: " + error.message, "error");
+                btnNext.disabled = false;
+            }
+
+            loadStats();
+        }
+
+        async function submitValidation(action) {
+            if (!currentItem) return;
+
+            const btnKeep = document.getElementById("btnKeep");
+            const btnDump = document.getElementById("btnDump");
+            const btnNext = document.getElementById("btnNext");
+
+            btnKeep.disabled = true;
+            btnDump.disabled = true;
+            btnNext.disabled = true;
+
+            swipeState.locked = true;
+
+            try {
+                const response = await fetch("/api/submit", {
+                    method: "POST",
+                    headers: {
+                        "Content-Type": "application/json",
+                    },
+                    body: JSON.stringify({
+                        action: action,
+                        item_id: currentItem.id,
+                        barcode: currentItem.barcode,
+                        raw_doc: currentItem.raw_doc,
+                        image: currentItem.image,
+                    }),
+                });
+
+                const data = await response.json();
+                if (data.success) {
+                    showMessage(data.message, "success");
+                    setTimeout(() => loadNextItem(), 500);
+                } else {
+                    showMessage(data.message, "error");
+                    btnKeep.disabled = false;
+                    btnDump.disabled = false;
+                    btnNext.disabled = false;
+                    swipeState.locked = false;
+                }
+            } catch (error) {
+                console.error("Error submitting validation:", error);
+                showMessage("Error: " + error.message, "error");
+                btnKeep.disabled = false;
+                btnDump.disabled = false;
+                btnNext.disabled = false;
+                swipeState.locked = false;
+            }
+        }
+
+        function resetSwipeState() {
+            swipeState.active = false;
+            swipeState.startX = 0;
+            swipeState.startY = 0;
+            swipeState.currentX = 0;
+            swipeState.pointerId = null;
+            swipeState.locked = false;
+        }
+
+        function updateSwipeVisual(imageContainer, dx) {
+            const limitedDx = Math.max(Math.min(dx, 220), -220);
+            const rotation = (limitedDx / 220) * SWIPE_ROTATION;
+            imageContainer.style.transform = `translateX(${limitedDx}px) rotate(${rotation}deg)`;
+            imageContainer.classList.remove("swipe-keep", "swipe-dump");
+            if (limitedDx < 0) {
+                imageContainer.classList.add("swipe-keep");
+            } else if (limitedDx > 0) {
+                imageContainer.classList.add("swipe-dump");
+            }
+        }
+
+        function resetSwipeVisual(imageContainer) {
+            imageContainer.classList.remove("swipe-keep", "swipe-dump", "swipe-out-keep", "swipe-out-dump", "swiping");
+            imageContainer.style.transform = "";
+            imageContainer.style.transition = "transform 0.18s ease, box-shadow 0.18s ease";
+        }
+
+        function animateSwipeOut(imageContainer, action) {
+            imageContainer.classList.remove("swipe-keep", "swipe-dump", "swiping");
+            imageContainer.classList.add(action === "keep" ? "swipe-out-keep" : "swipe-out-dump");
+        }
+
+        function handleSwipeAction(action) {
+            if (!currentItem || swipeState.locked) return;
+
+            const imageContainer = document.getElementById("imageContainer");
+            swipeState.locked = true;
+            animateSwipeOut(imageContainer, action);
+            setTimeout(() => submitValidation(action), 180);
+        }
+
+        function attachSwipeHandlers() {
+            const imageContainer = document.getElementById("imageContainer");
+
+            imageContainer.addEventListener("pointerdown", (event) => {
+                if (!currentItem || swipeState.locked) return;
+
+                swipeState.active = true;
+                swipeState.startX = event.clientX;
+                swipeState.startY = event.clientY;
+                swipeState.currentX = event.clientX;
+                swipeState.pointerId = event.pointerId;
+                imageContainer.setPointerCapture(event.pointerId);
+                imageContainer.classList.add("swiping");
+                imageContainer.style.transition = "none";
+            });
+
+            imageContainer.addEventListener("pointermove", (event) => {
+                if (!swipeState.active || swipeState.pointerId !== event.pointerId || swipeState.locked) return;
+
+                const dx = event.clientX - swipeState.startX;
+                const dy = event.clientY - swipeState.startY;
+
+                if (Math.abs(dy) > Math.abs(dx) * 1.3 && Math.abs(dy) > 18) {
+                    resetSwipeVisual(imageContainer);
+                    swipeState.active = false;
+                    return;
+                }
+
+                swipeState.currentX = event.clientX;
+                updateSwipeVisual(imageContainer, dx);
+            });
+
+            function endSwipe(event) {
+                if (!swipeState.active || swipeState.pointerId !== event.pointerId) return;
+
+                const dx = swipeState.currentX - swipeState.startX;
+                swipeState.active = false;
+                swipeState.pointerId = null;
+                imageContainer.classList.remove("swiping");
+                imageContainer.style.transition = "transform 0.18s ease, box-shadow 0.18s ease";
+
+                if (Math.abs(dx) >= SWIPE_THRESHOLD) {
+                    // Left swipe keeps the item, right swipe dumps it.
+                    handleSwipeAction(dx < 0 ? "keep" : "dump");
+                    return;
+                }
+
+                resetSwipeVisual(imageContainer);
+            }
+
+            imageContainer.addEventListener("pointerup", endSwipe);
+            imageContainer.addEventListener("pointercancel", endSwipe);
+            imageContainer.addEventListener("lostpointercapture", () => {
+                if (!swipeState.active) return;
+                resetSwipeVisual(imageContainer);
+                resetSwipeState();
+            });
+        }
+
+        function showMessage(text, type) {
+            const container = document.getElementById("message-container");
+            const message = document.createElement("div");
+            message.className = `message ${type}`;
+            message.textContent = text;
+            container.innerHTML = "";
+            container.appendChild(message);
+
+            if (type !== "error") {
+                setTimeout(() => message.remove(), 4000);
+            }
+        }
+
+        function escapeHtml(text) {
+            if (!text) return "";
+            const map = {
+                "&": "&amp;",
+                "<": "&lt;",
+                ">": "&gt;",
+                '"': "&quot;",
+                "'": "&#039;"
+            };
+            return String(text).replace(/[&<>"'"]/g, m => map[m]);
+        }
+
+        // Event listeners
+        document.getElementById("btnNext").addEventListener("click", loadNextItem);
+        document.getElementById("btnKeep").addEventListener("click", () => submitValidation("keep"));
+        document.getElementById("btnDump").addEventListener("click", () => submitValidation("dump"));
+        attachSwipeHandlers();
+
+        // Initialize
+        loadStats();
+        loadNextItem();
+
+        // Refresh stats every 30 seconds
+        setInterval(loadStats, 30000);
+    </script>
+</body>
+</html>

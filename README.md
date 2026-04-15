@@ -11,14 +11,14 @@ The easiest way to run the project is using Docker. It handles all dependencies,
 - **Optional (for GPU support):** NVIDIA Container Toolkit
 
 ### 1. Run on CPU (Default)
-If you don't have an NVIDIA GPU or haven't configured the container toolkit, use the default CPU mode. Note that OCR processing will be slower (~200s per image).
+If you don't have an NVIDIA GPU or haven't configured the container toolkit, use the default CPU mode. This build is lighter because it skips the CUDA runtime, GPU llama.cpp wheel, and bundled model downloads.
 
 ```bash
 docker-compose up -d --build
 ```
 
 ### 2. Run on GPU (Fast)
-To enable GPU acceleration (highly recommended for OCR speed), use the GPU override file. 
+To enable GPU acceleration, use the GPU override file. This variant adds the CUDA 12.8 wheel stack, the matching `llama-cpp-python` build, and the pre-downloaded models.
 *Requires NVIDIA Container Toolkit installed on host.*
 
 ```bash
@@ -51,6 +51,15 @@ conda activate pidr
 ```
 
 Using `environment.yaml` ensures a reproducible environment with all exact versions of dependencies.
+
+If you want to run the Gemma 4 vision preset, use the separate CUDA 12.8 env:
+
+```bash
+conda env create -f environment.gemma4.yaml
+conda activate gemma4
+```
+
+The existing `qwen35` env currently has `llama_cpp 0.3.20`, so it is not new enough for the Gemma 4 multimodal path.
 
 ### 2. Database Setup (MongoDB)
 

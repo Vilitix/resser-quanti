@@ -1,5 +1,7 @@
 import os
-model_path = os.getenv("OCR_MODEL_PATH", "/home/arthur/models/LightOnOCR-2-1B")
+import json
+model_id = os.getenv("OCR_MODEL_ID", "lightonai/LightOnOCR-2-1B")
+model_path = os.getenv("OCR_MODEL_PATH", model_id)
 
 import math
 import difflib
@@ -23,19 +25,68 @@ dtype = torch.float32 if device == "mps" else torch.bfloat16
 # ---- Lazy model loading (avoids loading GPU weights on import) ----
 _ocr_model = None
 _ocr_processor = None
+_ocr_load_failed = False
+
+
+def _resolve_ocr_source() -> str:
+    """Prefer a local model directory, otherwise fall back to the HF repo id."""
+    # If OCR_MODEL_PATH is already a HF repo id (e.g. namespace/repo), use it directly.
+    if model_path and not model_path.startswith("/") and "/" in model_path:
+        return model_path
+
+    if os.path.isdir(model_path):
+        config_path = os.path.join(model_path, "config.json")
+        if os.path.isfile(config_path):
+            try:
+                with open(config_path, "r", encoding="utf-8") as f:
+                    config = json.load(f)
+                model_type = str(config.get("model_type", "")).strip().lower()
+                if model_type and model_type != "lighton_ocr":
+                    print(
+                        f"Warning: Local OCR model at {model_path} has model_type='{model_type}' "
+                        f"(expected 'lighton_ocr'). Falling back to Hugging Face repo '{model_id}'.",
+                        flush=True,
+                    )
+                    return model_id
+            except Exception as e:
+                print(
+                    f"Warning: Could not validate local OCR config at {config_path}. "
+                    f"Falling back to Hugging Face repo '{model_id}'. Error: {e}",
+                    flush=True,
+                )
+                return model_id
+        return model_path
+    print(
+        f"Warning: OCR model path not found ({model_path}). Falling back to Hugging Face repo '{model_id}'.",
+        flush=True,
+    )
+    return model_id
 
 def get_ocr_model():
     """Returns (model, processor) tuple, loading from disk on first call."""
-    global _ocr_model, _ocr_processor
+    global _ocr_model, _ocr_processor, _ocr_load_failed
     if _ocr_model is None:
         if device == "cpu":
             # CPU: no LightOn model, fall back to Tesseract everywhere
             return None, None
+        if _ocr_load_failed:
+            # Avoid retrying a known-bad model load on each page/slice.
+            return None, None
         print(f"Loading LightOn OCR model on {device}...", flush=True)
-        _ocr_model = LightOnOcrForConditionalGeneration.from_pretrained(
-            model_path, torch_dtype=dtype
-        ).to(device)
-        _ocr_processor = LightOnOcrProcessor.from_pretrained(model_path)
+        source = _resolve_ocr_source()
+        try:
+            _ocr_model = LightOnOcrForConditionalGeneration.from_pretrained(
+                source, torch_dtype=dtype
+            ).to(device)
+            _ocr_processor = LightOnOcrProcessor.from_pretrained(source)
+        except Exception as e:
+            _ocr_load_failed = True
+            print(
+                f"Warning: Failed to load LightOn OCR model from '{source}'. "
+                f"Falling back to Tesseract. Error: {e}",
+                flush=True,
+            )
+            return None, None
     return _ocr_model, _ocr_processor
 
 

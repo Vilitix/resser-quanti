@@ -140,3 +140,80 @@ This document outlines the architectural choices and optimizations implemented t
   - Build category-specific models (separate predictions for bottles vs boxes)
   - Use quantile regression to model prediction uncertainty for sparse labels
   - Consider image-based features for visual packaging classification
+
+
+## 10. Vision Enrichment Decision (April 2026)
+
+- **Problem**: OFF database fields alone are insufficient for precise plastic-mass inference.
+- **Tested local VLM presets**: `qwen2p5_vl_7b`, `qwen3p5_9b`, `gemma4_e4b_it`.
+- **Decision**: Keep **Gemma 4 E4B-it** as the primary and only active enrichment model.
+- **Rationale**:
+  - Better extraction of packaging structure (tray, lid, pouch, sleeve) in sampled images.
+  - Better material and packaging-part grounding under local hardware constraints.
+  - Practical multimodal setup with working GGUF + mmproj on current environment.
+
+### Implementation Notes
+
+- Active enrichment pipeline is now Gemma-only.
+- Legacy multi-model enrichment code is archived under:
+  - `experiments/Modelestimateplastics/archive/image_context_enrichment_batch_multimodel_legacy.py`
+- Outputs remain normalized to six fields:
+  - `object`
+  - `package_parts`
+  - `visible_material_hints`
+  - `visible_size_or_quantity_text`
+  - `plastic_likelihood_by_part`
+  - `notes_for_weight_estimation`
+
+### Next Pipeline Step
+
+- Use Gemma image enrichment output as an input feature source to infer plastic quantity (grams), together with available OFF metadata and measured labels.
+
+
+We used gemma 4 to describe image rather than just predict plastic because it s very bad to this task like predict 15 g rather than 3.5 like its unrealistic and unprecise, even with letting it think  we ll maybe try later fine tune but now we try regressor  we parse from output gemma 4 for this 
+gemma_ok,
+        part_count,
+        tray_present,
+        tray_plastic_prob,
+        lid_present,
+        lid_plastic_prob,
+        film_present,
+        film_plastic_prob,
+        bag_present,
+        bag_plastic_prob,
+        bottle_present,
+        bottle_plastic_prob,
+        cap_present,
+        cap_plastic_prob,
+        cup_tumbler_present,
+        cup_plastic_prob,
+        wrap_present,
+        film_inside_cardboard_present,
+        is_frozen_item,
+        is_snack_item,
+        is_fresh_produce_item,
+        is_ready_meal_item,
+        is_beverage_item,
+        prior_inner_film,
+        prior_tray,
+        clear_plastic_indicator,
+        dark_plastic_indicator,
+        thin_film_indicator,
+        multilayer_laminate_indicator,
+        rigid_container_indicator,
+        glass_indicator,
+        metal_indicator,
+        cardboard_indicator,
+        quantity_g,
+        quantity_ml,
+        piece_count,
+        plastic_score,
+        has_plastic_token,
+        float(unknown_count),
+        size_small,
+        size_medium,
+        size_large,
+        fill_level_high,
+        output_chars,
+        raw_chars,
+        float(len(merged)),
