@@ -1,3 +1,6 @@
+# part a the pipeline that use the LLM to extract items from the cleaned OCR text and normalize them (quantity, category, bulk or not) with a single prompt 
+#using line IDs to preserve the raw line for better accuracy and to avoid hallucinations. 
+#It also detects the retail chain from the text for better matching in the future.
 try:
     from llama_cpp import Llama
 except (ImportError, RuntimeError, OSError) as e:

@@ -1,3 +1,10 @@
+"""Utilities to clean OCR output for downstream LLM processing.
+
+The goal is to reduce noise, remove irrelevant lines (headers, footers,
+totals, legal text), and generally decrease token count and hallucination
+risk for LLMs.
+"""
+
 import re
 
 def clean_ocr_text(ocr_text: str) -> str:

@@ -1,5 +1,5 @@
 """
-ReceiptItem data model.
+ReceiptItem data model used in the receipt processing pipeline.
 
 Moved out of pipelinellm.py so any module can import it without
 triggering the heavy LLM dependency chain.

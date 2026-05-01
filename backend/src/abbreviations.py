@@ -1,6 +1,10 @@
+"""Common abbreviations found in receipts and their expansions.
 
-# Common abbreviations found in receipts
-# Users can add more here.
+This mapping is used to help models expand or normalize abbreviations found
+in OCR output. Entries may be ambiguous (list values) and users can extend
+the mapping as needed.
+"""
+
 ABBREVIATIONS = {
     "PDT": "Pomme de Terre",
     "P.D.T": "Pomme de Terre",

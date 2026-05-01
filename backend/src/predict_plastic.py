@@ -1,3 +1,5 @@
+# predict plastic from barcode using trained ML model and database information
+
 import os
 import sys
 import joblib

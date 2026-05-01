@@ -1,3 +1,7 @@
+# Search barcode in database from enriched receipt names and brands (with fuzzy search) 
+# to get the best matching product and its plastic information if available.
+
+
 import pymongo
 import os
 import sys

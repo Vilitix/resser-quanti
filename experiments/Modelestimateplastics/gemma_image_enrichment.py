@@ -40,15 +40,22 @@ DEFAULT_GEMMA_MMPROJ = os.environ.get(
 PROMPT = (
     "Describe only what is visibly present in this product image. "
     "Do not estimate weight, do not infer hidden/internal contents, and do not explain reasoning. "
-    "Output exactly 6 lines and only these labels in this order: "
+    "Output exactly 6 lines, one label per line, and no extra text before or after the 6 lines. "
+    "Use exactly these labels in this order: "
     "object, package_parts, visible_material_hints, visible_size_or_quantity_text, "
     "plastic_likelihood_by_part, notes_for_weight_estimation. "
     "Use this strict format: "
+    "object must be a short visible description only. "
     "package_parts must be comma-separated tokens from [tray,lid,film,bag,bottle,cap,cup,wrap,box,carton,container,jar,can,sleeve,clamshell,pouch,sachet,unknown]. "
     "visible_material_hints must be comma-separated tokens from [plastic,pet,pp,pe,hdpe,ldpe,pvc,ps,paper,cardboard,glass,metal,foil,laminate,clear,dark,opaque,unknown]. "
+    "visible_size_or_quantity_text must contain only visible text such as 500g, 1L, x4, 2 pieces, or unknown. "
     "plastic_likelihood_by_part must be comma-separated part=level pairs where level is one of [high,medium,low,unknown], e.g. tray=high,lid=medium. "
-    "notes_for_weight_estimation must start with category=<frozen|snack|fresh_produce|ready_meal|beverage|unknown>;fill_level=<high|medium|low|unknown>; then optional visible note text. "
-    "If a field is not visible, write unknown."
+    "notes_for_weight_estimation must start exactly with category=<frozen|snack|fresh_produce|ready_meal|beverage|unknown>;fill_level=<high|medium|low|unknown>; then optional visible note text. "
+    "Do not copy the full allowed token lists into output. "
+    "Use at most 4 package_parts tokens and at most 5 visible_material_hints tokens. "
+    "Use best-effort visible cues: if a part is visible but material is uncertain, still provide likely hints and non-unknown likelihood levels. "
+    "Reserve unknown only when the image truly gives no usable clue. "
+    "Keep tokens canonical and compact. "
 )
 
 STOP = ["<turn|>", "<|channel|>", "```"]
@@ -213,8 +220,9 @@ def _normalize_plastic_likelihood(package_parts: str, plastic_text: str) -> str:
     return ",".join(f"{p}={guessed}" for p in parts)
 
 
-def _normalize_notes(notes: str) -> str:
+def _normalize_notes(notes: str, context_text: str = "") -> str:
     lower = notes.lower()
+    context_lower = context_text.lower()
     categories = ["frozen", "snack", "fresh_produce", "ready_meal", "beverage"]
     fill_levels = ["high", "medium", "low"]
 
@@ -224,11 +232,30 @@ def _normalize_notes(notes: str) -> str:
             category = cat
             break
 
+    if category == "unknown":
+        category_aliases = {
+            "frozen": ["frozen", "surgel", "congel", "ice", "glace"],
+            "snack": ["snack", "chips", "biscuit", "cookie", "nuts", "bar"],
+            "fresh_produce": ["salad", "lettuce", "fruit", "vegetable", "fresh", "mache", "produce"],
+            "ready_meal": ["pizza", "ravioli", "nems", "prepared", "ready meal", "poele"],
+            "beverage": ["juice", "drink", "beverage", "lait", "milk", "soda"],
+        }
+        for cat, aliases in category_aliases.items():
+            if any(alias in context_lower for alias in aliases):
+                category = cat
+                break
+
     fill = "unknown"
     for level in fill_levels:
         if re.search(rf"\b{level}\b", lower):
             fill = level
             break
+
+    if fill == "unknown":
+        if any(token in context_lower for token in ["full", "filled", "packed", "dominated", "bulk"]):
+            fill = "high"
+        elif any(token in context_lower for token in ["half", "partially", "mid"]):
+            fill = "medium"
 
     # Keep only compact trailing notes after standardized tags.
     trailing = notes.strip()
@@ -342,16 +369,97 @@ def normalize_enrichment_output(text: str) -> str:
     ]
 
     part_tokens = _pick_tokens(values["package_parts"], part_vocab)
+    # Guardrail against prompt-echo failures where the model emits nearly all allowed tokens.
+    if len(part_tokens) > 4:
+        part_tokens = part_tokens[:4]
     values["package_parts"] = ",".join(dict.fromkeys(part_tokens)) if part_tokens else "unknown"
 
     material_tokens = _pick_tokens(values["visible_material_hints"], material_vocab)
+    if len(material_tokens) > 5:
+        material_tokens = material_tokens[:5]
     values["visible_material_hints"] = ",".join(dict.fromkeys(material_tokens)) if material_tokens else "unknown"
 
     values["plastic_likelihood_by_part"] = _normalize_plastic_likelihood(
         package_parts=values["package_parts"],
         plastic_text=values["plastic_likelihood_by_part"],
     )
-    values["notes_for_weight_estimation"] = _normalize_notes(values["notes_for_weight_estimation"])
+
+    if values["plastic_likelihood_by_part"] != "unknown" and values["package_parts"] != "unknown":
+        keep_parts = set(values["package_parts"].split(","))
+        filtered_pairs: list[str] = []
+        for pair in values["plastic_likelihood_by_part"].split(","):
+            pair = pair.strip()
+            if "=" not in pair:
+                continue
+            part, level = [x.strip() for x in pair.split("=", 1)]
+            if part in keep_parts:
+                filtered_pairs.append(f"{part}={level}")
+        if filtered_pairs:
+            values["plastic_likelihood_by_part"] = ",".join(filtered_pairs)
+
+    combined_for_fallback = " ".join(
+        [
+            values.get("object", ""),
+            values.get("package_parts", ""),
+            values.get("visible_material_hints", ""),
+            values.get("visible_size_or_quantity_text", ""),
+            values.get("plastic_likelihood_by_part", ""),
+            values.get("notes_for_weight_estimation", ""),
+            text,
+        ]
+    ).lower()
+
+    if values["visible_material_hints"] == "unknown":
+        inferred_materials: list[str] = []
+        package_parts_set = set(values["package_parts"].split(",")) if values["package_parts"] != "unknown" else set()
+        if package_parts_set.intersection({"box", "carton", "sleeve"}):
+            inferred_materials.append("cardboard")
+        if package_parts_set.intersection({"tray", "film", "bag", "bottle", "cap", "cup", "wrap", "clamshell", "pouch", "sachet", "lid", "container"}):
+            inferred_materials.append("plastic")
+        if "clear" in combined_for_fallback or "transparent" in combined_for_fallback:
+            inferred_materials.append("clear")
+        if "opaque" in combined_for_fallback or "dark" in combined_for_fallback or "black" in combined_for_fallback:
+            inferred_materials.append("opaque")
+        if inferred_materials:
+            values["visible_material_hints"] = ",".join(dict.fromkeys(inferred_materials))
+
+    if values["plastic_likelihood_by_part"] != "unknown":
+        pairs = [p.strip() for p in values["plastic_likelihood_by_part"].split(",") if p.strip()]
+        all_unknown = bool(pairs) and all(p.endswith("=unknown") for p in pairs)
+        if all_unknown:
+            prior = {
+                "tray": "medium",
+                "lid": "medium",
+                "film": "high",
+                "bag": "high",
+                "bottle": "high",
+                "cap": "high",
+                "cup": "medium",
+                "wrap": "high",
+                "box": "low",
+                "carton": "low",
+                "container": "medium",
+                "jar": "low",
+                "can": "low",
+                "sleeve": "low",
+                "clamshell": "high",
+                "pouch": "high",
+                "sachet": "high",
+            }
+            resolved_pairs: list[str] = []
+            for pair in pairs:
+                if "=" not in pair:
+                    continue
+                part, _ = pair.split("=", 1)
+                part = part.strip()
+                resolved_pairs.append(f"{part}={prior.get(part, 'unknown')}")
+            if resolved_pairs:
+                values["plastic_likelihood_by_part"] = ",".join(resolved_pairs)
+
+    values["notes_for_weight_estimation"] = _normalize_notes(
+        values["notes_for_weight_estimation"],
+        context_text=combined_for_fallback,
+    )
 
     return "\n".join(f"{label}: {values[label]}" for label in EXPECTED_LABELS)
 

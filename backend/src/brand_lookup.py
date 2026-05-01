@@ -1,3 +1,10 @@
+"""Brand lookup utilities.
+
+Functions and a small singleton class to detect and extract brand names
+from receipt text using the brands database. Helps separate brands from
+product names to produce cleaner inputs for model training.
+"""
+
 import pymongo
 import os
 import re

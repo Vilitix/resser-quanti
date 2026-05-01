@@ -169,6 +169,23 @@
             gap: 8px;
         }
 
+        .kv {
+            font-size: 0.84rem;
+            color: #d8e8f1;
+            line-height: 1.35;
+            background: rgba(0, 0, 0, 0.2);
+            border: 1px solid rgba(255, 255, 255, 0.08);
+            border-radius: 8px;
+            padding: 8px;
+        }
+
+        .kv div { margin-bottom: 4px; }
+
+        .kv b {
+            color: #9fc0d2;
+            margin-right: 6px;
+        }
+
         .status {
             display: inline-block;
             font-size: 0.8rem;
@@ -240,6 +257,7 @@
             </div>
             <div class="links">
                 <a href="/">Validator</a>
+                <a href="/gemma-regressor-review">Gemma + Regressor View</a>
             </div>
         </div>
 
@@ -309,6 +327,11 @@
                 const gemma = item.gemma || {};
                 const status = gemma.status || "pending";
                 const output = gemma.output || gemma.raw_output || gemma.error || "No Gemma output yet.";
+                const parsedGemma = gemma.parsed_fields || {};
+                const reg = item.regressor_fields || {};
+                const textF = reg.text_features || {};
+                const numF = reg.numeric_features || {};
+                const gemmaStructured = item.gemma_structured_regressor_features || {};
 
                 const imageHtml = item.image_url
                     ? `<img src="${item.image_url}" alt="${item.barcode || "image"}" loading="lazy">`
@@ -331,6 +354,33 @@
                             <span class="status ${statusClass(status)}">${status}</span>
                             <div class="section-label">Packaging Parts</div>
                             <ul class="parts">${parts || "<li>No packaging metadata</li>"}</ul>
+                            <div class="section-label">Parsed Gemma Fields</div>
+                            <div class="kv">
+                                <div><b>object:</b>${parsedGemma.object || ""}</div>
+                                <div><b>package_parts:</b>${parsedGemma.package_parts || ""}</div>
+                                <div><b>visible_material_hints:</b>${parsedGemma.visible_material_hints || ""}</div>
+                                <div><b>visible_size_or_quantity_text:</b>${parsedGemma.visible_size_or_quantity_text || ""}</div>
+                                <div><b>plastic_likelihood_by_part:</b>${parsedGemma.plastic_likelihood_by_part || ""}</div>
+                                <div><b>notes_for_weight_estimation:</b>${parsedGemma.notes_for_weight_estimation || ""}</div>
+                            </div>
+                            <div class="section-label">Regressor Inputs (from DB)</div>
+                            <div class="kv">
+                                <div><b>name_text:</b>${textF.name_text || ""}</div>
+                                <div><b>brand_text:</b>${textF.brand_text || ""}</div>
+                                <div><b>categories_text:</b>${textF.categories_text || ""}</div>
+                                <div><b>keywords_text:</b>${textF.keywords_text || ""}</div>
+                                <div><b>ecoscore_text:</b>${textF.ecoscore_text || ""}</div>
+                                <div><b>shapes_text:</b>${textF.shapes_text || ""}</div>
+                                <div><b>materials_text:</b>${textF.materials_text || ""}</div>
+                                <div><b>additives_n:</b>${numF.additives_n ?? ""}</div>
+                                <div><b>n_packagings:</b>${numF.n_packagings ?? ""}</div>
+                                <div><b>total_units:</b>${numF.total_units ?? ""}</div>
+                                <div><b>quantity_g:</b>${numF.quantity_g ?? ""}</div>
+                            </div>
+                            <div class="section-label">Gemma Structured Regressor Features</div>
+                            <div class="kv">
+                                ${Object.entries(gemmaStructured).map(([k, v]) => `<div><b>${k}:</b>${v}</div>`).join("") || "<div>No structured features</div>"}
+                            </div>
                             <div class="section-label">Gemma Output</div>
                             <pre>${output}</pre>
                         </div>

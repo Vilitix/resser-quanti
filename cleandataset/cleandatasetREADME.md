@@ -1,0 +1,1 @@
+Create a cleaner less noisy dataset of item that have their plastic weighed and written in dataset to then use it to create a model ML or train a VLM or test a VLM, use quickstart.sh to launch a simple frontend where you chose to keep or not random item from the original dataset

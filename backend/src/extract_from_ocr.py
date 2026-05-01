@@ -1,3 +1,10 @@
+"""Fallback OCR parsing and conversion utilities.
+
+This module implements rule-based extraction of product names and prices
+from OCR output (HTML-like or plain text). It is intended as a GPU/LLM-free
+fallback extractor.
+"""
+
 from bs4 import BeautifulSoup
 import json
 import re

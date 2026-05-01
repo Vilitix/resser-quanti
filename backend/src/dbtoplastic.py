@@ -1,3 +1,11 @@
+"""Access and update plastic information from the `off` MongoDB database.
+
+Provides helpers to query packaging materials for a product barcode, add
+user-supplied plastic data, and dump the `off` database to an archive.
+
+The module reuses a module-level `MongoClient` instance for connection pooling.
+"""
+
 import pymongo
 import os
 import re

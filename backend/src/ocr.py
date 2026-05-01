@@ -1,3 +1,7 @@
+# Handle all OCR gpu or not, crop image to content to gain time in case of scanned pages, 
+# split tall images in slices to avoid cutting words and improve accuracy, merge text with overlap detection to remove duplicates at slice boundaries, 
+# and fallback to Tesseract if the model fails or times out.
+
 import os
 import json
 model_id = os.getenv("OCR_MODEL_ID", "lightonai/LightOnOCR-2-1B")

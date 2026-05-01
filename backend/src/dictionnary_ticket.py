@@ -1,3 +1,12 @@
+"""Simple CSV-backed mapping between (item_name, food_chain) and barcode.
+
+The table is stored in `backend/data/table_db.csv` with rows:
+`item_name,food_chain,barcode`.
+
+This module provides helpers to save/load the table and perform simple
+case-insensitive lookups and updates.
+"""
+
 import csv
 import os
 import tempfile

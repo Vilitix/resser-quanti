@@ -151,6 +151,383 @@ def build_gemma_index(results: List[Dict[str, Any]]) -> Dict[str, Dict[str, Any]
     return index
 
 
+def _safe_join_list(value: Any, sep: str = " ") -> str:
+    """Join list-like values into a single text string."""
+    if isinstance(value, list):
+        return sep.join(str(v) for v in value if v)
+    return str(value) if value else ""
+
+
+def _parse_weight_to_grams(weight_value: Any) -> float:
+    """Parse weight-like values (g/kg/mg) into grams."""
+    if weight_value is None:
+        return 0.0
+    if isinstance(weight_value, (int, float)):
+        return float(weight_value)
+    if isinstance(weight_value, str):
+        match = re.match(r"([0-9]+\.?[0-9]*)\s*(g|kg|mg)?", weight_value.strip(), re.I)
+        if match:
+            value = float(match.group(1))
+            unit = (match.group(2) or "g").lower()
+            if unit == "kg":
+                value *= 1000
+            elif unit == "mg":
+                value /= 1000
+            return value
+    return 0.0
+
+
+def _extract_packaging_shapes(packagings: Any) -> str:
+    if not isinstance(packagings, list):
+        return ""
+    return " ".join(str(p.get("shape", "")) for p in packagings if isinstance(p, dict)).strip()
+
+
+def _extract_packaging_materials(packagings: Any) -> str:
+    if not isinstance(packagings, list):
+        return ""
+    return " ".join(str(p.get("material", "")) for p in packagings if isinstance(p, dict)).strip()
+
+
+def _count_packagings(packagings: Any) -> int:
+    if not isinstance(packagings, list):
+        return 0
+    return len(packagings)
+
+
+def _total_units(packagings: Any) -> float:
+    if not isinstance(packagings, list):
+        return 0.0
+    total = 0.0
+    for p in packagings:
+        if not isinstance(p, dict):
+            continue
+        try:
+            total += float(p.get("number_of_units", 1))
+        except (TypeError, ValueError):
+            total += 1.0
+    return total
+
+
+def _parse_gemma_structured_output(output_text: Any) -> Dict[str, str]:
+    """Parse 6-line Gemma key:value output into named fields."""
+    result = {
+        "object": "",
+        "package_parts": "",
+        "visible_material_hints": "",
+        "visible_size_or_quantity_text": "",
+        "plastic_likelihood_by_part": "",
+        "notes_for_weight_estimation": "",
+    }
+    if not isinstance(output_text, str) or not output_text.strip():
+        return result
+
+    label_to_key = {
+        "object": "object",
+        "package_parts": "package_parts",
+        "visible_material_hints": "visible_material_hints",
+        "visible_size_or_quantity_text": "visible_size_or_quantity_text",
+        "plastic_likelihood_by_part": "plastic_likelihood_by_part",
+        "notes_for_weight_estimation": "notes_for_weight_estimation",
+    }
+
+    for line in output_text.splitlines():
+        raw = line.strip()
+        if not raw or ":" not in raw:
+            continue
+        label, value = raw.split(":", 1)
+        label = label.strip().lower()
+        mapped = label_to_key.get(label)
+        if mapped:
+            result[mapped] = value.strip()
+    return result
+
+
+def _line_value(output: str, key: str) -> str:
+    if not output:
+        return ""
+    pattern = rf"^\s*{re.escape(key)}\s*:\s*(.+)$"
+    for line in output.splitlines():
+        match = re.match(pattern, line.strip(), flags=re.IGNORECASE)
+        if match:
+            return match.group(1).strip()
+    return ""
+
+
+def _contains_any(text: str, tokens: List[str]) -> bool:
+    lower = (text or "").lower()
+    for token in tokens:
+        token_lower = token.lower()
+        if re.fullmatch(r"[a-z0-9_]+", token_lower):
+            if re.search(rf"\b{re.escape(token_lower)}\b", lower):
+                return True
+        elif token_lower in lower:
+            return True
+    return False
+
+
+def _split_csv_tokens(text: str) -> List[str]:
+    if not text:
+        return []
+    return [p.strip().lower() for p in re.split(r",|;", text) if p.strip()]
+
+
+def _parse_part_likelihoods(package_parts: str, plastic_line: str) -> Dict[str, str]:
+    known_parts = {
+        "tray", "lid", "film", "bag", "bottle", "cap", "cup", "wrap", "box", "carton", "container", "jar", "can", "sleeve", "clamshell", "pouch", "sachet"
+    }
+    allowed_levels = {"high", "medium", "low", "unknown"}
+
+    out: Dict[str, str] = {}
+    for token in _split_csv_tokens(plastic_line):
+        if "=" not in token:
+            continue
+        part, level = [x.strip() for x in token.split("=", 1)]
+        if part in known_parts and level in allowed_levels:
+            out[part] = level
+
+    for part in _split_csv_tokens(package_parts):
+        if part in known_parts and part not in out:
+            out[part] = "unknown"
+    return out
+
+
+def _score_plastic_likelihood(text: str) -> float:
+    if not text:
+        return 0.0
+    lower = text.lower()
+    score = 0.0
+    score += 1.0 * len(re.findall(r"\bhigh\b", lower))
+    score += 0.5 * len(re.findall(r"\bmedium\b", lower))
+    score += 0.2 * len(re.findall(r"\blow\b", lower))
+    score += 0.8 * len(re.findall(r"\bplastic\b", lower))
+    return score
+
+
+def _extract_notes_tag(notes: str, tag: str, default: str = "unknown") -> str:
+    if not notes:
+        return default
+    match = re.search(rf"\b{re.escape(tag)}\s*=\s*([^;\n]+)", notes, flags=re.IGNORECASE)
+    return match.group(1).strip().lower() if match else default
+
+
+def _extract_quantity_ml(text: str) -> float:
+    if not text:
+        return 0.0
+    match = re.search(r"(\d+(?:\.\d+)?)\s*(?:ml|milliliters?)\b", text, flags=re.IGNORECASE)
+    if match:
+        return float(match.group(1))
+    match = re.search(r"(\d+(?:\.\d+)?)\s*(?:l|liters?)\b", text, flags=re.IGNORECASE)
+    if match:
+        return float(match.group(1)) * 1000.0
+    return 0.0
+
+
+def _extract_piece_count(text: str) -> float:
+    if not text:
+        return 0.0
+    patterns = [
+        r"\bx\s*(\d+)\b",
+        r"\b(\d+)\s*(?:pieces?|pi[eè]ces?|tranches?|units?)\b",
+    ]
+    for pattern in patterns:
+        match = re.search(pattern, text, flags=re.IGNORECASE)
+        if match:
+            return float(match.group(1))
+    return 0.0
+
+
+def _size_class(quantity_g: float, quantity_ml: float, piece_count: float) -> tuple[float, float, float]:
+    proxy = max(quantity_g, quantity_ml)
+    if proxy <= 0 and piece_count > 0:
+        proxy = piece_count * 30.0
+
+    if proxy <= 0:
+        return 0.0, 0.0, 0.0
+    if proxy < 250:
+        return 1.0, 0.0, 0.0
+    if proxy < 800:
+        return 0.0, 1.0, 0.0
+    return 0.0, 0.0, 1.0
+
+
+def _part_plastic_prob(part_present: float, part_name: str, all_text: str, plastic_line: str) -> float:
+    if part_present < 0.5:
+        return 0.0
+
+    lower_line = (plastic_line or "").lower()
+    lower_all = (all_text or "").lower()
+
+    if part_name in lower_line and "high" in lower_line:
+        return 0.9
+    if part_name in lower_line and "medium" in lower_line:
+        return 0.6
+    if part_name in lower_line and "low" in lower_line:
+        return 0.2
+    if _contains_any(lower_all, ["plastic", "pet", "pp", "polyethylene", "polypropylene"]):
+        return 0.75
+    if _contains_any(lower_all, ["cardboard", "paperboard", "paper"]):
+        return 0.25
+    return 0.5
+
+
+def _level_to_prob(level: str) -> float:
+    mapping = {"high": 0.9, "medium": 0.6, "low": 0.2, "unknown": 0.5}
+    return mapping.get((level or "unknown").lower(), 0.5)
+
+
+def _build_gemma_structured_feature_view(doc: Dict[str, Any], gemma_row: Dict[str, Any]) -> Dict[str, float]:
+    output = str(gemma_row.get("output") or "")
+    raw = str(gemma_row.get("raw_output") or "")
+    merged = output if output else raw
+
+    package_parts = _line_value(output, "package_parts")
+    material_hints = _line_value(output, "visible_material_hints")
+    quantity_text = _line_value(output, "visible_size_or_quantity_text")
+    plastic_line = _line_value(output, "plastic_likelihood_by_part")
+    notes = _line_value(output, "notes_for_weight_estimation")
+    object_text = _line_value(output, "object")
+
+    name_text = str(doc.get("name_text") or doc.get("product_name") or doc.get("product_name_fr") or "")
+    category_text = str(doc.get("categories_text") or doc.get("categories") or "")
+    keyword_text = str(doc.get("keywords_text") or doc.get("_keywords") or "")
+
+    combined_text = " ".join(
+        [object_text, package_parts, material_hints, quantity_text, plastic_line, notes, name_text, category_text, keyword_text]
+    ).lower()
+
+    part_likelihoods = _parse_part_likelihoods(package_parts=package_parts, plastic_line=plastic_line)
+    if package_parts:
+        part_count = float(len([p for p in re.split(r",| and | et ", package_parts) if p.strip()]))
+    else:
+        part_count = 0.0
+
+    quantity_g = _parse_weight_to_grams(quantity_text)
+    quantity_ml = _extract_quantity_ml(quantity_text)
+    piece_count = _extract_piece_count(quantity_text)
+    unknown_count = sum(1 for field in [package_parts, material_hints, quantity_text, plastic_line, notes] if "unknown" in field.lower())
+    has_plastic_token = 1.0 if re.search(r"\bplastic|pet|pp|poly\w*\b", f"{package_parts} {material_hints}", flags=re.IGNORECASE) else 0.0
+    plastic_score = _score_plastic_likelihood(plastic_line)
+
+    tray_present = 1.0 if ("tray" in part_likelihoods or "clamshell" in part_likelihoods or _contains_any(combined_text, ["tray", "clamshell"])) else 0.0
+    lid_present = 1.0 if ("lid" in part_likelihoods or _contains_any(combined_text, ["lid", "seal"])) else 0.0
+    film_present = 1.0 if ("film" in part_likelihoods or _contains_any(combined_text, ["film", "wrap", "sealing film"])) else 0.0
+    bag_present = 1.0 if ("bag" in part_likelihoods or "pouch" in part_likelihoods or "sachet" in part_likelihoods or _contains_any(combined_text, ["bag", "pouch", "sachet"])) else 0.0
+    bottle_present = 1.0 if ("bottle" in part_likelihoods or _contains_any(combined_text, ["bottle"])) else 0.0
+    cap_present = 1.0 if ("cap" in part_likelihoods or _contains_any(combined_text, ["cap", "closure", "screw cap"])) else 0.0
+    cup_tumbler_present = 1.0 if ("cup" in part_likelihoods or _contains_any(combined_text, ["cup", "tumbler", "pot"])) else 0.0
+    wrap_present = 1.0 if ("wrap" in part_likelihoods or _contains_any(combined_text, ["wrap", "wrapping", "wrapper"])) else 0.0
+
+    tray_plastic_prob = _level_to_prob(part_likelihoods.get("tray", part_likelihoods.get("clamshell", "unknown"))) if tray_present > 0 else _part_plastic_prob(tray_present, "tray", combined_text, plastic_line)
+    lid_plastic_prob = _level_to_prob(part_likelihoods.get("lid", "unknown")) if lid_present > 0 else _part_plastic_prob(lid_present, "lid", combined_text, plastic_line)
+    film_plastic_prob = _level_to_prob(part_likelihoods.get("film", part_likelihoods.get("wrap", "unknown"))) if film_present > 0 else _part_plastic_prob(film_present, "film", combined_text, plastic_line)
+    bag_plastic_prob = _level_to_prob(part_likelihoods.get("bag", part_likelihoods.get("pouch", part_likelihoods.get("sachet", "unknown")))) if bag_present > 0 else _part_plastic_prob(bag_present, "bag", combined_text, plastic_line)
+    bottle_plastic_prob = _level_to_prob(part_likelihoods.get("bottle", "unknown")) if bottle_present > 0 else _part_plastic_prob(bottle_present, "bottle", combined_text, plastic_line)
+    cap_plastic_prob = _level_to_prob(part_likelihoods.get("cap", "unknown")) if cap_present > 0 else _part_plastic_prob(cap_present, "cap", combined_text, plastic_line)
+    cup_plastic_prob = _level_to_prob(part_likelihoods.get("cup", "unknown")) if cup_tumbler_present > 0 else _part_plastic_prob(cup_tumbler_present, "cup", combined_text, plastic_line)
+
+    cardboard_indicator = 1.0 if _contains_any(combined_text, ["cardboard", "paperboard", "box", "carton", "sleeve", "paper"]) else 0.0
+    glass_indicator = 1.0 if _contains_any(combined_text, ["glass"]) else 0.0
+    metal_indicator = 1.0 if _contains_any(combined_text, ["metal", "tin", "steel", "foil", "aluminium"]) else 0.0
+    thin_film_indicator = 1.0 if _contains_any(combined_text, ["film", "wrap", "laminate", "sachet", "pouch"]) else 0.0
+    multilayer_laminate_indicator = 1.0 if _contains_any(combined_text, ["laminate", "foil-lined", "metallized", "multilayer"]) else 0.0
+    rigid_container_indicator = 1.0 if _contains_any(combined_text, ["tray", "clamshell", "container", "bottle", "jar", "cup"]) else 0.0
+    clear_plastic_indicator = 1.0 if _contains_any(combined_text, ["clear plastic", "transparent plastic", "clear film"]) else 0.0
+    dark_plastic_indicator = 1.0 if _contains_any(combined_text, ["black plastic", "dark plastic", "opaque plastic"]) else 0.0
+
+    notes_category = _extract_notes_tag(notes, "category", default="unknown")
+    is_frozen_item = 1.0 if (notes_category == "frozen" or _contains_any(combined_text, ["frozen", "surgel", "icy", "ice", "frais surgel", "congel"])) else 0.0
+    is_snack_item = 1.0 if (notes_category == "snack" or _contains_any(combined_text, ["snack", "chips", "cookie", "biscuit", "bar", "nuts", "cacahu", "cranberr"])) else 0.0
+    is_fresh_produce_item = 1.0 if (notes_category == "fresh_produce" or _contains_any(combined_text, ["fresh", "salad", "lettuce", "tomat", "fruit", "vegetable", "mache", "produce"])) else 0.0
+    is_ready_meal_item = 1.0 if (notes_category == "ready_meal" or _contains_any(combined_text, ["ready", "meal", "pizza", "ravioli", "poele", "nems", "prepared", "fish sticks"])) else 0.0
+    is_beverage_item = 1.0 if (notes_category == "beverage" or _contains_any(combined_text, ["beverage", "juice", "jus", "milk", "lait", "sauce bottle", "drink", "bottle"])) else 0.0
+
+    prior_inner_film = max(0.6 * is_frozen_item, 0.55 * is_snack_item, 0.35 * is_ready_meal_item, 0.25 * is_fresh_produce_item)
+    prior_tray = max(0.65 * is_frozen_item, 0.45 * is_ready_meal_item, 0.35 * is_fresh_produce_item, 0.15 * is_snack_item)
+    film_inside_cardboard_present = 1.0 if (film_present > 0 and cardboard_indicator > 0) else 0.0
+
+    size_small, size_medium, size_large = _size_class(quantity_g=quantity_g, quantity_ml=quantity_ml, piece_count=piece_count)
+    notes_fill = _extract_notes_tag(notes, "fill_level", default="unknown")
+    fill_level_high = 1.0 if (notes_fill == "high" or _contains_any(notes.lower(), ["fill", "full", "dominated", "large volume"])) else 0.0
+
+    output_chars = float(len(output))
+    raw_chars = float(len(raw))
+    gemma_ok = 1.0 if str(gemma_row.get("status") or "") == "ok" else 0.0
+
+    return {
+        "gemma_ok": gemma_ok,
+        "part_count": part_count,
+        "tray_present": tray_present,
+        "tray_plastic_prob": tray_plastic_prob,
+        "lid_present": lid_present,
+        "lid_plastic_prob": lid_plastic_prob,
+        "film_present": film_present,
+        "film_plastic_prob": film_plastic_prob,
+        "bag_present": bag_present,
+        "bag_plastic_prob": bag_plastic_prob,
+        "bottle_present": bottle_present,
+        "bottle_plastic_prob": bottle_plastic_prob,
+        "cap_present": cap_present,
+        "cap_plastic_prob": cap_plastic_prob,
+        "cup_tumbler_present": cup_tumbler_present,
+        "cup_plastic_prob": cup_plastic_prob,
+        "wrap_present": wrap_present,
+        "film_inside_cardboard_present": film_inside_cardboard_present,
+        "is_frozen_item": is_frozen_item,
+        "is_snack_item": is_snack_item,
+        "is_fresh_produce_item": is_fresh_produce_item,
+        "is_ready_meal_item": is_ready_meal_item,
+        "is_beverage_item": is_beverage_item,
+        "prior_inner_film": prior_inner_film,
+        "prior_tray": prior_tray,
+        "clear_plastic_indicator": clear_plastic_indicator,
+        "dark_plastic_indicator": dark_plastic_indicator,
+        "thin_film_indicator": thin_film_indicator,
+        "multilayer_laminate_indicator": multilayer_laminate_indicator,
+        "rigid_container_indicator": rigid_container_indicator,
+        "glass_indicator": glass_indicator,
+        "metal_indicator": metal_indicator,
+        "cardboard_indicator": cardboard_indicator,
+        "quantity_g": quantity_g,
+        "quantity_ml": quantity_ml,
+        "piece_count": piece_count,
+        "plastic_score": plastic_score,
+        "has_plastic_token": has_plastic_token,
+        "unknown_count": float(unknown_count),
+        "size_small": size_small,
+        "size_medium": size_medium,
+        "size_large": size_large,
+        "fill_level_high": fill_level_high,
+        "output_chars": output_chars,
+        "raw_chars": raw_chars,
+        "merged_chars": float(len(merged)),
+    }
+
+
+def _build_regressor_feature_view(doc: Dict[str, Any]) -> Dict[str, Any]:
+    """Build the same feature inputs used by regression preprocessing."""
+    packagings = doc.get("packagings", [])
+    keywords_col = doc.get("_keywords") if "_keywords" in doc else doc.get("keywords")
+
+    return {
+        "text_features": {
+            "name_text": str(doc.get("product_name_fr") or doc.get("product_name") or ""),
+            "brand_text": str(doc.get("brands") or "inconnu"),
+            "categories_text": str(doc.get("categories") or ""),
+            "keywords_text": _safe_join_list(keywords_col),
+            "ecoscore_text": _safe_join_list(doc.get("ecoscore_tags", [])),
+            "shapes_text": _extract_packaging_shapes(packagings),
+            "materials_text": _extract_packaging_materials(packagings),
+        },
+        "numeric_features": {
+            "additives_n": float(doc.get("additives_n") or 0),
+            "n_packagings": _count_packagings(packagings),
+            "total_units": _total_units(packagings),
+            "quantity_g": _parse_weight_to_grams(doc.get("quantity")),
+        },
+    }
+
+
 # ============================================================================
 # AWS S3 Image Download
 # ============================================================================
@@ -458,6 +835,12 @@ def gemma_review_page():
     return render_template("gemma_review.html")
 
 
+@app.route("/gemma-regressor-review")
+def gemma_regressor_review_page():
+    """Serve the Gemma vs regressor feature verification page."""
+    return render_template("gemma_regressor_review.html")
+
+
 @app.route("/api/next-item", methods=["GET"])
 def get_next_item():
     """Get the next unprocessed item."""
@@ -633,7 +1016,23 @@ def get_gemma_review_items():
 
         docs = list(
             cleaned_collection
-            .find({}, {"packagings": 1, "product_name": 1, "product_name_fr": 1, "brands": 1, "quantity": 1, "barcode": 1, "code": 1})
+            .find(
+                {},
+                {
+                    "packagings": 1,
+                    "product_name": 1,
+                    "product_name_fr": 1,
+                    "brands": 1,
+                    "quantity": 1,
+                    "barcode": 1,
+                    "code": 1,
+                    "categories": 1,
+                    "_keywords": 1,
+                    "keywords": 1,
+                    "ecoscore_tags": 1,
+                    "additives_n": 1,
+                },
+            )
             .skip((page - 1) * page_size)
             .limit(page_size)
         )
@@ -647,6 +1046,9 @@ def get_gemma_review_items():
             item_id = str(doc.get("_id"))
             barcode = str(doc.get("barcode") or doc.get("code") or "").strip()
             gemma_row = gemma_index.get(f"id:{item_id}") or gemma_index.get(f"barcode:{barcode}") or {}
+            parsed_gemma = _parse_gemma_structured_output(gemma_row.get("output"))
+            regressor_fields = _build_regressor_feature_view(doc)
+            structured_regressor_features = _build_gemma_structured_feature_view(doc, gemma_row)
 
             packaging = doc.get("packagings", [])
             packaging_parts = []
@@ -678,7 +1080,10 @@ def get_gemma_review_items():
                     "raw_output": gemma_row.get("raw_output"),
                     "error": gemma_row.get("error"),
                     "elapsed_seconds": gemma_row.get("elapsed_seconds"),
+                    "parsed_fields": parsed_gemma,
                 },
+                "regressor_fields": regressor_fields,
+                "gemma_structured_regressor_features": structured_regressor_features,
             })
 
         return jsonify({
