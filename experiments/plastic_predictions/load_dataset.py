@@ -48,12 +48,15 @@ COLLECTION_NAME = "packagings_with_weights"
 
 MONGO_URI = os.getenv("MONGO_URI", "mongodb://localhost:27017/")
 
-# Plastic material indicators
-PLASTIC_INDICATORS = [
-    "plastic", "polyethylene", "polypropylene", "polystyrene",
-    "pvc", "pet", "hdpe", "ldpe", "pe-hd", "pe-ld", "pp", "ps",
-    "pete", "pa", "pve", "polycarbonate", "rpet"
-]
+# Plastic material indicators. Short polymer codes must be matched as tokens,
+# otherwise "pa" incorrectly matches "paper" and "paperboard".
+PLASTIC_TOKENS = {
+    "plastic", "plastics",
+    "polyethylene", "polypropylene", "polypropylen", "polystyrene", "polycarbonate",
+    "pvc", "pet", "apet", "pete", "rpet",
+    "hdpe", "ldpe", "pe-hd", "pe-ld", "pe",
+    "pp", "opp", "cpp", "ps", "pa", "pve",
+}
 
 # ---------------------------------------------------------------------------
 # MongoDB helpers
@@ -70,22 +73,20 @@ def _get_collection(mongo_uri: str = MONGO_URI):
 # Feature engineering helpers
 # ---------------------------------------------------------------------------
 
+def _material_tokens(material: str) -> set[str]:
+    """Normalize OFF material tags into comparable tokens."""
+    mat = material.lower().strip()
+    mat = re.sub(r"^[a-z]{2}:", "", mat)
+    parts = [part for part in re.split(r"[^a-z0-9]+", mat) if part]
+    tokens = set(parts)
+    tokens.update(f"{left}-{right}" for left, right in zip(parts, parts[1:]))
+    return tokens
+
+
 def _is_plastic(material: str) -> bool:
-    if not isinstance(material, str): return False
-    mat = material.lower()
-    
-    if not any(ind in mat for ind in PLASTIC_INDICATORS):
+    if not isinstance(material, str):
         return False
-        
-    # Exclusion for multi-material recycling instructions like "recycle-with-plastics-metal-and-bricks"
-    if any(excl in mat for excl in ["bricks", "metal", "cardboard", "paper"]):
-        # If it only matches "plastic" but also an exclusion, ignore it.
-        # But if specifically matches something like "PET", it's still plastic.
-        specific_plastics = [ind for ind in PLASTIC_INDICATORS if ind != "plastic"]
-        if not any(sp in mat for sp in specific_plastics):
-            return False
-            
-    return True
+    return bool(_material_tokens(material) & PLASTIC_TOKENS)
 
 def _parse_weight(weight_value) -> float:
     """Coerce weight to float (grams)."""

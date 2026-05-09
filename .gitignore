@@ -5,3 +5,7 @@ __pycache__/
 cleandataset/data/final_dataset
 *.json
 *.jsonl
+/experiments/Modelestimateplastics/embedding_pipeline/images_packaging_from_weights/
+/experiments/Modelestimateplastics/embedding_pipeline/dropped_image
+/experiments/Modelestimateplastics/embedding_pipeline/reports
+/experiments/Modelestimateplastics/embedding_pipeline/embeddings

@@ -217,3 +217,9 @@ gemma_ok,
         output_chars,
         raw_chars,
         float(len(merged)),
+
+
+the goal is thinking globally embedding all the feature to do a regressor image support being a big + because classical regressor with tfidf was only 7 rmse max. I chose best embedding that i couldrunning locally according to mteb benchmark qwen 3 vl i tried 2B with grid search cv xg boost regressor we chose xg boost because better on high dimensional and ignore useless noise because error focused + other test on ridge gave less a rmse of 8.2. Because 120 clean dataset is too poor we train on the 5000 data set with 0.8 subsample and then use the cleandataset as a testing dataset we by changing model 2B to 4B we gained 0.6 rmse from 3.6 to 3.0 which is way better than the dummy and showing this solution is working well.  error we made pa recognized as plastic and it parsed paper now with cleaned result on data we have rmse of 2.61 on cleaned dataset and 3.49 avec le nom seulement sans l image on a 
+Train metrics: {'rmse': 5.305792511662439, 'mae': 3.030243580453812, 'r2': 0.7163441563624492}
+Test metrics: {'rmse': 4.455655580068106, 'mae': 2.6469428709182736, 'r2': 0.7825344580948662}
+comme quoi les valeurs ecrites font enormement gagner elle sont par exemple pour un item donné a embed comme 
