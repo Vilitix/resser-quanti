@@ -1,0 +1,144 @@
+\documentclass[11pt, a4paper]{article}
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage[
+backend=biber
+]{biblatex}
+\usepackage{verbatim}
+\usepackage[margin=1in]{geometry}
+\usepackage{graphicx}
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage{booktabs}
+\addbibresource{references.bib}
+\title{RESSER Quanti: Receipt Understanding and Plastic Analysis using OCR, LLMs, and Lightweight Machine Learning}
+\author{Arthur SALTEL, Daisuke NOZAKI, Alexis BORNE}
+\date{April 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+This paper presents RESSER Quanti, a system for extracting and analyzing food receipt data using Optical Character Recognition (OCR), Large Language Models (LLMs), and lightweight machine learning techniques. The system is designed to run on both GPU-enabled and CPU-only environments while maintaining reasonable performance. Several design choices are introduced, including compact output formatting, adaptive model selection, and OCR preprocessing, which help reduce processing time. We also explore classification and regression approaches for estimating plastic packaging. Our experiments suggest that textual features provide more useful information than numeric metadata for this task. Overall, the system provides a practical pipeline for receipt understanding and basic environmental analysis.
+\end{abstract}
+
+\section{Introduction}
+As people become increasingly aware of environmental issues, they tend to reduce their carbon footprint and limit their plastic consumption whenever possible \cite{carbon_label}. The purpose of Resser Quanti is to inform consumers about the estimated amount of plastic contained in their purchases, similarly to how carbon labels raise awareness about environmental impact. The goal is to encourage consumers to reduce their plastic consumption by providing accessible information directly from product images. To the best of our knowledge, no existing tool currently estimates the amount of plastic contained in a product based solely on an image. This application therefore proposes a novel approach to address this problem.
+
+Receipt understanding is challenging due to noisy OCR outputs, inconsistent product names (abbreviated), and limited structured metadata. The problem becomes more complex when moving beyond text extraction to tasks such as estimating the environmental impact of purchased products. Specifically, the ultimate objective of RESSER Quanti is to quantify the exact mass of plastic packaging associated with these purchases. While this estimation is highly necessary for tracking consumer waste and driving sustainability efforts, it is remarkably difficult. The complexity arises from severe label noise, the vast heterogeneity of product packaging, and the absence of granular, component-level material data (e.g., specific geometries or weights of trays, lids, and films) in standard open databases.
+
+RESSER Quanti addresses these challenges with a hybrid approach. The system combines OCR for text extraction, LLMs for normalization, fuzzy matching with product databases, and lightweight machine learning models for plastic prediction. A key objective is to keep the system usable across different hardware setups, including machines without GPU support.
+
+\section{System Overview}
+The processing pipeline is organized in sequential steps. First, input images are preprocessed before being passed to the OCR module. The extracted text is then cleaned to remove noise. After that, product names are normalized using either an LLM or rule-based methods. The normalized outputs are matched with the Open Food Facts database to retrieve additional metadata, which is then used for plastic prediction.
+
+The system is containerized using Docker to simplify deployment. GPU support is available when the appropriate environment is configured.
+
+\section{Processing Pipeline and Optimization}
+
+\subsection{Image Preprocessing}
+High-resolution images can slow down OCR processing. To address this, images are resized to a maximum dimension of 1024 pixels while keeping the aspect ratio. This reduces processing time without noticeably affecting OCR quality for receipts\cite{fernandes2025preprocessing}.
+
+For multi-page PDFs, we apply a simple cropping method. The system detects non-white regions and removes unnecessary margins. This helps reduce the amount of irrelevant input and improves OCR consistency \cite{shafait2007pageframe}.
+
+\subsection{Compact Tokenization}
+Structured outputs such as JSON can introduce overhead in LLM responses. To reduce this, we use a simple pipe-delimited format:
+\texttt{ID | NOM\_NORMALISE | QUANTITE | EST\_VRAC | CATEGORIE}.
+This reduces the number of generated tokens and leads to faster inference.
+
+\subsection{Adaptive Hardware Strategy}
+The system adjusts its behavior depending on available hardware. When GPU acceleration is available, it uses more advanced OCR and LLM models. On CPU-only systems, it falls back to lighter alternatives such as Tesseract OCR and rule-based extraction. This allows the system to remain functional across different environments.
+
+\section{Model Design}
+
+\subsection{OCR and Text Cleaning}
+The system uses a multi-step OCR approach to balance accuracy and computational cost. When GPU acceleration is available, we use the \textbf{LightOn OCR 2-1B} model, which works well with French receipt layouts (it was trained on receipt and had 0 errors on training while being only 1B). To reduce processing time, all images are resized to a maximum dimension of 1024 pixels while preserving the aspect ratio. This reduces OCR latency by around 40\% with no noticeable loss in accuracy.
+
+For multi-page PDFs (usually the one exported from grocery website platform), we apply a simple cropping method based on non-white pixels. This removes large white margins and helps avoid issues such as merged text lines. On CPU-only systems, the pipeline falls back to \textbf{Tesseract}, which avoids loading heavier models and reduces memory usage.
+
+After OCR, the raw text is cleaned before further processing. This includes converting text to lowercase, removing phone numbers and other irrelevant information, stripping HTML tags from digital receipts, and normalizing whitespace. These steps improve the quality of product names and reduce errors in later matching stages.
+
+\subsection{LLM Extraction and Fuzzy Matching}
+For semantic parsing, we use the \textbf{Ministral-3-8B-Instruct-2512} model with Q4\_K\_M quantization. The model chosen was this one because it is the best of this size by Mistral and we chose Mistral because it is better on french data, the choice of size was to fit the whole pipeline into 16Gb VRAM.
+
+We also reduce the LLM workload by detecting known brands before inference. A list of over 6,000 brands from Open Food Facts (OFF) is used for this step, so the model mainly focuses on product normalization. In addition, a small dictionary is used to expand common store-specific abbreviations, such as converting "T.D'OR" to "Tablette d'Or". Then these abbreviations are listed as suggestion at end of lines of OCR output, so the LLM can chose the right abreviation using the context ex : ORANGE FR (Suggestion : FR -> France, FR -> FRITES) where here the LLM chose of course France and this task without llm is pretty hard.
+
+The normalized outputs are then matched against a local \textbf{MongoDB} version of Open Food Facts. The matching process queries several fields, including \texttt{\_keywords}, \texttt{product\_name\_fr}, and \texttt{brands}, to retrieve additional product information.
+
+To avoid unnecessary computation, the system detects bulk ("vrac") items such as fruits or bakery products. These items are excluded from fuzzy matching because they do not have barcodes and often lead to incorrect matches. When LLM inference is not available, the system uses a combination of regex-based extraction and fuzzy search so that it can still run with basic functionality.
+
+\section{Plastic Prediction}
+
+\subsection{Classification Task}
+The first task is to classify whether a product uses plastic packaging. The dataset with plastic indications extracted from OFF database contains approximately 7,000 samples. Due to class imbalance, the majority class was down-sampled before training.
+We employed stratified 5-fold cross-validation, using the weighted F1-score as the primary evaluation metric. As demonstrated in Table 1, the Logistic Regression model emerged as the best-performing approach, achieving a weighted F1-score of 0.769
+\begin{table}[ht]
+\centering
+\begin{tabular}{lc}
+\toprule
+Model & F1 Score (Weighted) \\
+\midrule
+Dummy (Most Frequent) & 0.332 ± 0.000\\
+Logistic Regression & \textbf{0.769 ± 0.015} \\
+Random Forest & 0.748 ± 0.010 \\
+Gradient Boosting & 0.728 ± 0.022\\
+Linear SVC & 0.735 ± 0.032 \\
+\bottomrule
+\end{tabular}
+\caption{Performance comparison of models for plastic packaging classification.}
+\end{table}
+
+
+\subsection{Regression Task} 
+We estimate the weight of plastic packaging using a regression model based on TF-IDF text features and a small set of numeric attributes, such as packaging count and total quantity. The model was trained on 5,650 filtered samples after removing outliers.
+
+We improved predictive performance by adjusting the TF-IDF settings. In particular, the ``Shapes \& materials'' field was upgraded from unigrams (1,1) to bigrams (1,2), and the \texttt{max\_features} value was doubled from 200 to 400. This allows the model to capture semantic patterns such as ``PET-bottle,'' ``plastic-film,'' and ``LDPE-wrap,'' which correlate more strongly with packaging weight than single tokens. 
+
+Other fields were configured based on their semantic density: product name and categories already utilize bigrams, while brand and ecoscore fields remain as unigrams. The keywords field was left unchanged, as it already provides a dense signal with an average of 23 tokens per item on average.
+
+\begin{table}[ht] 
+\centering 
+\begin{tabular}{lccc} 
+\toprule 
+Configuration & RMSE (g) & Test RMSE (g) & R$^2$ \\
+\midrule 
+Dummy (Mean Baseline) & 11.361 $\pm$ 0.384 & --- & 0.0000 \\
+Old TF-IDF (Unigrams) & 7.445 $\pm$ 0.342 & 7.377 & 0.5934 \\
+\textbf{New TF-IDF (Bigrams)} & \textbf{7.355 $\pm$ 0.291} & \textbf{7.319} & \textbf{0.5998} \\
+\bottomrule 
+\end{tabular} 
+\caption{Performance of the plastic weight regression models.} 
+\end{table}
+
+Compared to the dummy mean baseline, the optimized model reduces the RMSE from 11.361 g to 7.319 g, representing an error reduction of approximately 35.6\%. This improvement is primarily driven by the enhanced utilization of textual features. Feature signal analysis indicates that textual data accounts for approximately 99\% of the predictive signal, whereas numeric metadata has a marginal impact on the final estimation results.
+
+\section{Vision-Based Enrichment}
+The Open Food Facts (OFF) database alone is not always sufficient to estimate plastic mass accurately, so we incorporate visual features using a vision-language model (VLM). We tested several local models, including \texttt{qwen2p5\_vl\_7b}, \texttt{qwen3p5\_9b}, and \texttt{gemma4\_e4b\_it}.Exemple of the results 
+\begin{verbatim}
+Gemmae4b: "object: Snack product (crackers/biscuits).\npackage_parts: Outer cardboard box/sleeve.\nvisible_material_hints: Cardboard (for the outer packaging). The actual product is visible as small, roundish, baked goods.\nvisible_size_or_quantity_text: \"70 g\" (or \"70 g\" based on the visible text area).\nplastic_likelihood_by_part: Low (mostly cardboard).\nnotes_for_weight_estimation: The net weight is explicitly stated as 70g. The packaging itself is light cardboard."
+\end{verbatim}
+
+
+
+Based on these experiments, we selected \textbf{Gemma 4 E4B-it} for our pipeline.
+
+In our tests, this model produced more consistent descriptions of packaging elements such as trays, lids, and pouches. It also worked reliably within our local setup, including GGUF and \texttt{mmproj} support.
+
+Instead of asking the model to predict plastic weight directly, we use it to describe the image content. Direct predictions were often unstable and sometimes unrealistic (for example, predicting 15g instead of around 3–4g). We therefore extract simpler features from the generated descriptions, such as \texttt{tray\_present}, \texttt{is\_frozen\_item}, \texttt{is\_beverage\_item}, and material indicators like \texttt{clear\_plastic\_indicator} or \texttt{cardboard\_indicator}. These features are then used as additional inputs for the regression model.
+
+\section{Limitations and Discussion}
+The current pipeline still has several limitations. Although the OCR process has been improved, Tesseract can struggle with multi-column receipts, especially when text is not well aligned. In such cases, additional preprocessing or more specialized models may be required.
+
+In the regression task, a considerable portion of the variance (around 40\%) remains unexplained. This is likely due to noisy labels and incomplete metadata. For example, some products have zero recorded plastic weight, and material descriptions vary widely across entries. Information about packaging structure and material properties is also often missing.
+
+We also decided not to fine-tune the LLM. With a dataset of about 5,650 samples, there is a risk of overfitting, and our ablation results suggest that improvements would be limited. Any expected gain (likely small) would come with a much higher computational cost.
+
+Overall, the results suggest that textual features provide most of the useful information for prediction, while numeric packaging features have a smaller impact.
+
+\section{Conclusion}
+RESSER Quanti demonstrates that combining OCR, LLMs, and lightweight machine learning can address receipt understanding and environmental analysis tasks. The system is designed to be practical and adaptable to different hardware environments. Future work includes improving metadata quality and exploring more specialized models.
+
+\printbibliography
+
+\end{document}
