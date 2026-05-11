@@ -170,56 +170,77 @@ This document outlines the architectural choices and optimizations implemented t
 - Use Gemma image enrichment output as an input feature source to infer plastic quantity (grams), together with available OFF metadata and measured labels.
 
 
-We used gemma 4 to describe image rather than just predict plastic because it s very bad to this task like predict 15 g rather than 3.5 like its unrealistic and unprecise, even with letting it think  we ll maybe try later fine tune but now we try regressor  we parse from output gemma 4 for this 
-gemma_ok,
-        part_count,
-        tray_present,
-        tray_plastic_prob,
-        lid_present,
-        lid_plastic_prob,
-        film_present,
-        film_plastic_prob,
-        bag_present,
-        bag_plastic_prob,
-        bottle_present,
-        bottle_plastic_prob,
-        cap_present,
-        cap_plastic_prob,
-        cup_tumbler_present,
-        cup_plastic_prob,
-        wrap_present,
-        film_inside_cardboard_present,
-        is_frozen_item,
-        is_snack_item,
-        is_fresh_produce_item,
-        is_ready_meal_item,
-        is_beverage_item,
-        prior_inner_film,
-        prior_tray,
-        clear_plastic_indicator,
-        dark_plastic_indicator,
-        thin_film_indicator,
-        multilayer_laminate_indicator,
-        rigid_container_indicator,
-        glass_indicator,
-        metal_indicator,
-        cardboard_indicator,
-        quantity_g,
-        quantity_ml,
-        piece_count,
-        plastic_score,
-        has_plastic_token,
-        float(unknown_count),
-        size_small,
-        size_medium,
-        size_large,
-        fill_level_high,
-        output_chars,
-        raw_chars,
-        float(len(merged)),
+## 11. Plastic-weight regressor path (embeddings and text)
 
+### 11.1 Gemma enrichment to structured features (not raw grams)
 
-the goal is thinking globally embedding all the feature to do a regressor image support being a big + because classical regressor with tfidf was only 7 rmse max. I chose best embedding that i couldrunning locally according to mteb benchmark qwen 3 vl i tried 2B with grid search cv xg boost regressor we chose xg boost because better on high dimensional and ignore useless noise because error focused + other test on ridge gave less a rmse of 8.2. Because 120 clean dataset is too poor we train on the 5000 data set with 0.8 subsample and then use the cleandataset as a testing dataset we by changing model 2B to 4B we gained 0.6 rmse from 3.6 to 3.0 which is way better than the dummy and showing this solution is working well.  error we made pa recognized as plastic and it parsed paper now with cleaned result on data we have rmse of 2.61 on cleaned dataset and 3.49 avec le nom seulement sans l image on a 
-Train metrics: {'rmse': 5.305792511662439, 'mae': 3.030243580453812, 'r2': 0.7163441563624492}
-Test metrics: {'rmse': 4.455655580068106, 'mae': 2.6469428709182736, 'r2': 0.7825344580948662}
-comme quoi les valeurs ecrites font enormement gagner elle sont par exemple pour un item donné a embed comme 
+Direct gram prediction from Gemma tends to be implausible (e.g. 15 g vs 3.5 g) even with chain-of-thought prompts. The chosen path is to use Gemma to **describe** the packaging and **parse** a fixed numeric feature vector (parts, probabilities, category-like flags, quantities, plastic score, size or fill hints, character counts, merge length, etc.) for a downstream regressor, optionally combined with frozen **text and image embeddings**.
+
+### 11.2 Modelling choices
+
+- **Regressor**: XGBoost with **GridSearchCV** over sampling, depth, learning rate, and L1/L2 (`embedding_pipeline/train_xgboost.py`). Preferred over Ridge in this setting (Ridge trials around **8.2 g** RMSE earlier) for high-dimensional embeddings and selective feature use.
+- **Data split**: fit on ~**5k** noisy labelled train rows; evaluate on the smaller **clean** holdout (~120 SKUs) derived from the curated dataset — too small for training alone, usable as **QA / held-out test**.
+- **Text encoders**: Qwen3 embeddings; moving from **2B to ~4B** text size improved test RMSE by about **0.6 g** (ballpark **3.6 → 3.0**), supporting stronger text embeddings over TF–IDF-only baselines (~**7 g** RMSE ceiling in §9).
+
+### 11.3 Image backbone comparison (frozen embedding + XGBoost)
+
+Representative **train vs clean-test** metrics from single `train_xgboost.py` runs (exact `.npz` filenames vary by export).
+
+| Backbone | Train RMSE (g) | Test RMSE (g) | Test MAE (g) |
+|----------|----------------|---------------|--------------|
+| DINOv2 base (`dinov2_image__facebook__dinov2-base.npz`) | 9.30 | **1.14** | **0.69** |
+| SigLIP base | 9.29 | 1.44 | 0.71 |
+| Qwen3-VL-Embedding **2B** (image-only) | 9.29 | 1.99 | 1.10 |
+
+Very strong **test** numbers vs weak **train** fit are consistent with a **clean, narrow test slice** and noisy train labels; use these rows for **relative encoder comparison**, not as deployment guarantees.
+
+### 11.4 Concat text + image embedding (example)
+
+| Setup | Train RMSE (g) | Test RMSE (g) | Test MAE (g) |
+|-------|----------------|---------------|--------------|
+| Qwen3 text + DINOv2 (`qwen3_text_plus_dinov2.npz`, one run) | 3.51 | 2.47 | 1.44 |
+
+### 11.5 Text-field ablation (`build_text_description`)
+
+Richer drafts included name, categories, keywords, ecoscore, shapes, materials, brand, quantity. **Removed** bulky **keywords** (many generic French tokens), plus **shapes** and **materials** when they reflected non-existent packaging noise.
+
+Effect on one trajectory: **test RMSE ~3.49 g / MAE ~2.09 g** after cleanup vs **~3.62 g** when noisy keywords dominated. **PCA** on an image embedding block injects a **small** DINO signal without swamping the head.
+
+### 11.6 Negative result: categories and long text fused into the image channel
+
+Repeated attempts to **concatenate categories and long text into the image-side embedding** **reduced** RMSE — document as a pitfall to avoid (keep text in the text encoder or in merged features with care).
+
+## 12. Prediction-level fusion (`smart_merge.py`, May 2026)
+
+Combines **already fitted** heads using **prediction CSVs** only (`row_id`, `y_true`, `y_pred` from `train_xgboost.py`; train folds via `--save-train-predictions`). Optional **image presence** uses `dinov2_*.npz` solely as a **binary mask** for gating or sample weights, not as stacked raw vectors.
+
+### 12.1 One representative experiment
+
+Aligned CSVs under `experiments/Modelestimateplastics/embedding_pipeline/`:
+
+- Text: `reports/xgb_qwen3_text__Qwen__Qwen3-Embedding-4B_20260510_122204_train_predictions.csv` and `_predictions.csv`
+- Image: `reports/xgb_dinov2_image__facebook__dinov2-base_20260510_122126_train_predictions.csv` and `_predictions.csv`
+- Merged (short concat): `reports/xgb_qwen3_32_text_plus_dinov2short_20260510_122648_train_predictions.csv` and `_predictions.csv`
+- Gate mask: `embeddings/dinov2_image__facebook__dinov2-base.npz`
+- Output: `reports/smart_merge_best_test.csv`
+
+### 12.2 Strategies evaluated
+
+**Blend**: convex mix α·text + (1−α)·second source; **α** grid on **train** predictions. **Gated blend**: same mix when image-quality ≥ τ else text-only. **Stacked Ridge**: linear meta-model on `(pred_text, pred_image, pred_merged)`. **Quality-weighted Ridge**: identical with higher train weight when DINO row is non-zero. **Residual-on-text**: `pred_text` plus Ridge correction from columns `(pred_k − pred_text)`.
+
+Stdout “best” pick was **minimum test MAE** across strategies (exploratory; for strict reporting, use an inner CV on **train only**).
+
+### 12.3 Results (logged summary from that run)
+
+| Strategy | Test MAE (g) | Test RMSE (g) |
+|----------|--------------|----------------|
+| Blend text + image | 2.9914 | 5.5210 |
+| Gated blend text + image | 2.9914 | 5.5210 |
+| Blend text + merged | 2.0829 | 3.8280 |
+| Gated blend text + merged | 2.0829 | 3.8280 |
+| **Stacked Ridge** | **2.0711** | **3.7123** |
+| Stacked Ridge + quality weights | 2.0711 | 3.7123 |
+| Residual-on-text | 3.1079 | 5.3649 |
+
+**Outcome**: **stacked Ridge** edged the merged head (~**2.083 → 2.071** MAE). Simple blends hit **α = 0** on train for text+image (endpoint uses only the image column in that convex family), which **hurt** clean-test MAE; stacking learned a mild corrective mix instead.
+

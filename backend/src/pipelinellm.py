@@ -120,7 +120,7 @@ Je te donne un ticket où chaque ligne commence par un ID entre crochets, ex: [1
 
 TA TACHE :
 1. Identifie TOUS les articles achetés, même si le nom est en majuscules ou contient des points de suspension.
-2. Pour chaque article, génère une ligne : ID | NOM_NORMALISE | QUANTITE | EST_VRAC | CATEGORIE
+2. Pour chaque article, génère une ligne : ID | NOM_NORMALISE | QUANTITE | EST_VRAC
 
 Règles pour EST_VRAC :
 - Reponds par "OUI" UNIQUEMENT si le produit est SANS MARQUE (vendu au poids ou à la pièce) ET appartient à l'une de ces catégories spécifiques : Fruits, Légumes (ex: "Bananes", "Oignons", "Tomates").
@@ -133,20 +133,14 @@ Règles pour NOM_NORMALISE :
 - Garde le poids (ex: 1kg, 200g) s'il est présent.
 - Donne un nom clair en français (sans modifier la marque si elle est présente en entier).
 
-Règles pour CATEGORIE :
-- Tu DOIS choisir la catégorie STRICTEMENT parmi cette liste exacte (en français) :
-  ["boissons", "produits-laitiers", "viandes", "charcuteries", "volailles", "poissons", "plats-prepares", "snacks-sucres", "snacks-sales", "biscuits-et-gateaux", "desserts", "fromages", "fruits", "legumes", "cereales-et-derives", "condiments", "sauces", "pains", "epicerie", "surgeles", "pates-a-tartiner", "confiseries"]
-- Ne traduis pas ces mots et n'en invente pas d'autres.
-- Si le produit ne correspond clairement à aucun de ces mots, réponds "None".
-
 Exemple de sortie :
-12 | Sucre blanc 1kg | 1 | NON | epicerie
-15 | Sauce Pesto Barilla | 2 | NON | sauces
-18 | Banane Antilles 5 | 1 | OUI | fruits
-19 | Oignon 1kg | 1 | OUI | legumes
-20 | Filet de Poulet | 1 | OUI | volailles
-21 | Baguette tradition | 1 | OUI | pains
-22 | Yaourt nature | 4 | NON | produits-laitiers
+12 | Sucre blanc 1kg | 1 | NON
+15 | Sauce Pesto Barilla | 2 | NON
+18 | Banane Antilles 5 | 1 | OUI
+19 | Oignon 1kg | 1 | OUI
+20 | Filet de Poulet | 1 | OUI
+21 | Baguette tradition | 1 | OUI
+22 | Yaourt nature | 4 | NON
 """
 
     try:
@@ -202,20 +196,12 @@ Exemple de sortie :
             if len(parts) >= 4:
                 is_bulk = "OUI" in parts[3].upper()
 
-            # Parse Category
-            category = None
-            if len(parts) >= 5:
-                cat_str = parts[4].strip()
-                if cat_str.lower() not in ["none", "null", ""]:
-                    category = cat_str
-
             items.append(ReceiptItem(
                 raw_line=raw_line,
                 normalized_name=norm_name,
                 brand=None,
                 quantity=quantity,
-                is_bulk=is_bulk,
-                category=category
+                is_bulk=is_bulk
             ))
             
         return {"items": items}

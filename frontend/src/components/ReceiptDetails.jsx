@@ -63,13 +63,6 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
     const { chain, items } = data;
     const selectedItem = selectedId !== null ? items[selectedId] : null;
 
-    const groupedItems = items.reduce((acc, item, index) => {
-        const cat = item.category && item.category !== "None" ? item.category : 'Autre';
-        if (!acc[cat]) acc[cat] = [];
-        acc[cat].push({ item, originalIndex: index });
-        return acc;
-    }, {});
-
     const handleConfirm = async (e, index, item, manualBarcode = null, skipReset = false) => {
         if (e) e.stopPropagation();
         const barcodeToSave = manualBarcode || item.code;
@@ -210,26 +203,16 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                             </div>
                         )}
                         
-                        {Object.entries(groupedItems).map(([category, categoryItems]) => (
-                            <div key={category} className="mb-8">
-                                <div className="flex items-center gap-2 mb-3 px-2">
-                                    <Sparkles className="w-4 h-4 text-zinc-500" />
-                                    <h3 className="text-xs font-bold text-zinc-400 uppercase tracking-widest">
-                                        {category.replace(/-/g, ' ')} 
-                                    </h3>
-                                    <div className="h-px bg-white/5 flex-1 ml-2"></div>
-                                </div>
+                        <div className="space-y-1">
+                            {items.map((item, index) => {
+                                const hasPlastic = item.plastic_info?.has_plastic;
+                                const isSelected = selectedId === index;
+                                const isFuzzy = item.source === 'fuzzy';
+                                const confirmationStatus = confirmedItems[index];
 
-                                <div className="space-y-1">
-                                    {categoryItems.map(({ item, originalIndex: index }) => {
-                                        const hasPlastic = item.plastic_info?.has_plastic;
-                                        const isSelected = selectedId === index;
-                                        const isFuzzy = item.source === 'fuzzy';
-                                        const confirmationStatus = confirmedItems[index];
-
-                                        return (
-                                            <motion.button
-                                                key={index}
+                                return (
+                                    <motion.div
+                                        key={index}
                                                 variants={itemAnim}
                                                 onClick={() => {
                                                     if (rejectedItemIndex !== index) {
@@ -237,7 +220,7 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                                         setRejectedItemIndex(null);
                                                     }
                                                 }}
-                                                className={`group flex items-center gap-4 w-full text-left py-3 px-4 rounded-xl border transition-all duration-300 ${isSelected
+                                                className={`group flex items-center gap-4 w-full text-left py-3 px-4 rounded-xl border transition-all duration-300 cursor-pointer ${isSelected
                                                     ? 'bg-white/[0.04] border-zinc-700 shadow-sm'
                                                     : 'hover:bg-white/[0.02] border-transparent hover:border-white/5'
                                                     }`}
@@ -314,12 +297,10 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                                 <div className={`ml-4 transition-all duration-300 ${isSelected ? 'rotate-90 text-zinc-400' : 'opacity-0 group-hover:opacity-100 text-zinc-700'}`}>
                                                     <ChevronRight className="w-4 h-4" />
                                                 </div>
-                                            </motion.button>
-                                        );
-                                    })}
-                                </div>
-                            </div>
-                        ))}
+                                            </motion.div>
+                                );
+                            })}
+                        </div>
                     </motion.div>
                 </div>
 

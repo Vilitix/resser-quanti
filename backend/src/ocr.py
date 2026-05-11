@@ -19,9 +19,15 @@ except ImportError:
 
 import pytesseract
 import time
-import cv2
-import numpy as np
 from transformers import LightOnOcrForConditionalGeneration, LightOnOcrProcessor, StoppingCriteria, StoppingCriteriaList
+
+from pretreatment_image import (
+    crop_to_content,
+    crop_to_ticket_rectangle,
+    deskew_receipt,
+    resize_image_for_ocr,
+    split_tall_image,
+)
 
 device = "mps" if torch.backends.mps.is_available() else "cuda" if torch.cuda.is_available() else "cpu"
 dtype = torch.float32 if device == "mps" else torch.bfloat16
@@ -127,112 +133,28 @@ def run_tesseract_ocr(image_path: str) -> str:
     except Exception as e:
         return f"Error during Tesseract fallback: {e}"
 
-def resize_image_for_ocr(image_path: str, max_dim: int = 1024) -> str:
-    """
-    Resizes the image at image_path so that its largest dimension is at most max_dim.
-    Returns the path to the resized image (a new temp file) if resizing was performed, 
-    otherwise returns the original image_path.
-    """
-    try:
-        with Image.open(image_path) as img:
-            width, height = img.size
-            if width <= max_dim and height <= max_dim:
-                return image_path
-            
-            # Calculate new size maintaining aspect ratio
-            if width > height:
-                new_width = max_dim
-                new_height = int(height * (max_dim / width))
-            else:
-                new_height = max_dim
-                new_width = int(width * (max_dim / height))
-                
-            print(f"Resizing image from {width}x{height} to {new_width}x{new_height}...", flush=True)
-            img = img.resize((new_width, new_height), Image.Resampling.LANCZOS)
-            
-            # Save to a new temp file
-            # We use a context manager in the caller or just delete manually
-            fd, new_path = tempfile.mkstemp(suffix=".jpg")
-            os.close(fd)
-            img.save(new_path, quality=95)
-            return new_path
-    except Exception as e:
-        print(f"Error resizing image: {e}", flush=True)
-        return image_path
 
-def crop_to_content(image_path: str) -> str:
-    """
-    Crops the image to the bounding box of black pixels with 10px margin.
-    Creates a new temp file for the cropped image and returns its path.
-    """
-    try:
-        img = cv2.imread(image_path, cv2.IMREAD_GRAYSCALE)
-        if img is None:
-            return image_path
-            
-        black_pixels = np.where(img < 127)
-        if len(black_pixels[0]) == 0:
-            return image_path
-            
-        y_coords, x_coords = black_pixels
-        min_y, max_y = np.min(y_coords), np.max(y_coords)
-        min_x, max_x = np.min(x_coords), np.max(x_coords)
-        
-        margin = 10
-        h_img, w_img = img.shape
-        
-        crop_y1 = max(0, min_y - margin)
-        crop_y2 = min(h_img, max_y + margin)
-        crop_x1 = max(0, min_x - margin)
-        crop_x2 = min(w_img, max_x + margin)
-        
-        cropped = img[crop_y1:crop_y2, crop_x1:crop_x2]
-        
-        # Save to a new temp file
-        fd, cropped_path = tempfile.mkstemp(suffix=".png")
-        os.close(fd)
-        cv2.imwrite(cropped_path, cropped)
-        print(f"Cropped image to content: ({crop_x1}, {crop_y1}) to ({crop_x2}, {crop_y2})", flush=True)
-        return cropped_path
-    except Exception as e:
-        print(f"Error cropping image: {e}", flush=True)
-        return image_path
+def _preprocess_receipt_image(image_path: str) -> tuple[str, list[str]]:
+    """Applies receipt pre-treatment and returns the final image path plus temp files to clean up."""
+    cleanup_paths = []
 
-def split_tall_image(image_path: str, max_height: int = 2000, overlap: int = 150) -> list:
-    """
-    Splits a very tall image into overlapping vertical slices to improve OCR accuracy.
-    Returns a list of temp file paths for each slice.
-    If the image is short enough (height <= max_height), returns [image_path] unchanged.
-    Each slice overlaps the next by `overlap` pixels to avoid cutting words at boundaries.
-    """
-    try:
-        with Image.open(image_path) as img:
-            width, height = img.size
-            if height <= max_height:
-                return [image_path]
+    cropped_path = crop_to_content(image_path)
+    if cropped_path != image_path:
+        cleanup_paths.append(cropped_path)
 
-            n_slices = math.ceil((height - overlap) / (max_height - overlap))
-            print(f"Image too tall ({width}x{height}px), splitting into {n_slices} slices (max_height={max_height}, overlap={overlap})...", flush=True)
+    deskewed_path = deskew_receipt(cropped_path)
+    if deskewed_path != cropped_path:
+        cleanup_paths.append(deskewed_path)
 
-            slice_paths = []
-            for i in range(n_slices):
-                top = i * (max_height - overlap)
-                bottom = min(top + max_height, height)
+    ticket_path = crop_to_ticket_rectangle(deskewed_path)
+    if ticket_path != deskewed_path:
+        cleanup_paths.append(ticket_path)
 
-                # Re-open each time to avoid issues with seek position
-                with Image.open(image_path) as img_src:
-                    slice_img = img_src.crop((0, top, width, bottom))
-                    fd, slice_path = tempfile.mkstemp(suffix=".png")
-                    os.close(fd)
-                    slice_img.save(slice_path)
-                    slice_paths.append(slice_path)
-                    print(f"  Slice {i + 1}/{n_slices}: y={top} → y={bottom} ({bottom - top}px)", flush=True)
+    resized_path = resize_image_for_ocr(ticket_path, max_dim=1024)
+    if resized_path != ticket_path:
+        cleanup_paths.append(resized_path)
 
-            return slice_paths
-    except Exception as e:
-        print(f"Error splitting image: {e}", flush=True)
-        return [image_path]
-
+    return resized_path, cleanup_paths
 
 def merge_ocr_slices(texts: list, context_lines: int = 12) -> str:
     """
@@ -334,28 +256,17 @@ def run_ocr_on_image(image_path: str) -> str:
     Runs OCR on a single image file.
     Crops to content, resizes so the largest dimension ≤ 1024 px, then runs the model.
     """
-    # Crop to content first
-    cropped_path = crop_to_content(image_path)
-    using_temp_cropped = (cropped_path != image_path)
-
-    # Resize image if needed (using the cropped version)
-    resized_path = resize_image_for_ocr(cropped_path, max_dim=1024)
-    using_temp_resized = (resized_path != cropped_path)
+    prepared_path, cleanup_paths = _preprocess_receipt_image(image_path)
 
     try:
-        return _run_ocr_on_prepared_image(resized_path)
+        return _run_ocr_on_prepared_image(prepared_path)
     finally:
-        if using_temp_resized and os.path.exists(resized_path):
-            try:
-                os.remove(resized_path)
-            except Exception as e:
-                print(f"Warning: Failed to remove temp resized file {resized_path}: {e}")
-
-        if using_temp_cropped and os.path.exists(cropped_path):
-            try:
-                os.remove(cropped_path)
-            except Exception as e:
-                print(f"Warning: Failed to remove temp cropped file {cropped_path}: {e}")
+        for temp_path in dict.fromkeys(cleanup_paths):
+            if os.path.exists(temp_path):
+                try:
+                    os.remove(temp_path)
+                except Exception as e:
+                    print(f"Warning: Failed to remove temp file {temp_path}: {e}")
 
 
 def get_ocr_text(file_path: str) -> str:
@@ -401,22 +312,16 @@ def get_ocr_text(file_path: str) -> str:
         return "\n\n".join(full_text)
     
     else:
-        # Step 1: crop to content
-        cropped_path = crop_to_content(file_path)
-        using_temp_cropped = (cropped_path != file_path)
+        preprocessed_path, cleanup_paths = _preprocess_receipt_image(file_path)
 
-        # Step 2: resize so the largest dimension ≤ 1024 px
-        resized_path = resize_image_for_ocr(cropped_path, max_dim=1024)
-        using_temp_resized = (resized_path != cropped_path)
-
-        # Step 3: NOW check if the resized image is still tall and split if needed
-        slice_paths = split_tall_image(resized_path)
+        # Step 4: check if the preprocessed image is still tall and split if needed
+        slice_paths = split_tall_image(preprocessed_path)
         is_split = len(slice_paths) > 1
 
         try:
             if not is_split:
                 # Single image — run OCR directly (already cropped + resized)
-                return _run_ocr_on_prepared_image(resized_path)
+                return _run_ocr_on_prepared_image(preprocessed_path)
 
             # Multiple slices — run OCR on each without re-processing
             texts = []
@@ -433,17 +338,19 @@ def get_ocr_text(file_path: str) -> str:
             return merge_ocr_slices(texts)
 
         finally:
-            if using_temp_resized and os.path.exists(resized_path):
-                try:
-                    os.remove(resized_path)
-                except Exception as e:
-                    print(f"Warning: Failed to remove temp resized file {resized_path}: {e}")
+            for slice_path in slice_paths:
+                if slice_path != preprocessed_path and os.path.exists(slice_path):
+                    try:
+                        os.remove(slice_path)
+                    except Exception as e:
+                        print(f"Warning: Failed to remove temp slice file {slice_path}: {e}")
 
-            if using_temp_cropped and os.path.exists(cropped_path):
-                try:
-                    os.remove(cropped_path)
-                except Exception as e:
-                    print(f"Warning: Failed to remove temp cropped file {cropped_path}: {e}")
+            for temp_path in dict.fromkeys(cleanup_paths):
+                if os.path.exists(temp_path):
+                    try:
+                        os.remove(temp_path)
+                    except Exception as e:
+                        print(f"Warning: Failed to remove temp file {temp_path}: {e}")
 
 if __name__ == "__main__":
     import sys

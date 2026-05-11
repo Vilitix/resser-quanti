@@ -79,6 +79,7 @@ export default function FileUploader({ onFileSelect, isLoading }) {
                 onDrop={handleDrop}
             >
                 <input
+                    id="file-input"
                     type="file"
                     className="hidden"
                     ref={fileInputRef}
@@ -86,8 +87,9 @@ export default function FileUploader({ onFileSelect, isLoading }) {
                     accept=".pdf,.jpg,.jpeg,.png"
                     disabled={isLoading}
                 />
-                
+
                 <input
+                    id="camera-input"
                     type="file"
                     className="hidden"
                     ref={cameraInputRef}
@@ -108,22 +110,20 @@ export default function FileUploader({ onFileSelect, isLoading }) {
                             {!isLoading && (
                                 <div className="absolute inset-0 flex flex-col items-center justify-center gap-4 opacity-0 group-hover:opacity-100 transition-opacity duration-300">
                                     <div className="flex gap-4">
-                                        <button
-                                            type="button"
-                                            onClick={(e) => { e.stopPropagation(); fileInputRef.current.click(); }}
-                                            className="p-4 rounded-xl bg-zinc-900 border border-zinc-700 text-white hover:bg-zinc-800 shadow-xl flex items-center justify-center flex-col gap-2"
+                                        <label
+                                            htmlFor="file-input"
+                                            className="p-4 rounded-xl bg-zinc-900 border border-zinc-700 text-white hover:bg-zinc-800 shadow-xl flex items-center justify-center flex-col gap-2 cursor-pointer"
                                         >
                                             <Upload className="w-6 h-6" />
                                             <span className="text-xs font-semibold">Fichier</span>
-                                        </button>
-                                        <button
-                                            type="button"
-                                            onClick={(e) => { e.stopPropagation(); cameraInputRef.current.click(); }}
-                                            className="p-4 rounded-xl bg-zinc-900 border border-zinc-700 text-white hover:bg-zinc-800 shadow-xl flex items-center justify-center flex-col gap-2"
+                                        </label>
+                                        <label
+                                            htmlFor="camera-input"
+                                            className="p-4 rounded-xl bg-zinc-900 border border-zinc-700 text-white hover:bg-zinc-800 shadow-xl flex items-center justify-center flex-col gap-2 cursor-pointer"
                                         >
                                             <Camera className="w-6 h-6" />
                                             <span className="text-xs font-semibold">Caméra</span>
-                                        </button>
+                                        </label>
                                     </div>
                                 </div>
                             )}
@@ -131,23 +131,21 @@ export default function FileUploader({ onFileSelect, isLoading }) {
                     ) : (
                         <div className="py-12 px-6 flex flex-col items-center w-full">
                             <div className="mb-8 flex gap-4 w-full justify-center">
-                                <button
-                                    type="button"
-                                    onClick={() => fileInputRef.current.click()}
-                                    className="p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800 shadow-sm hover:bg-zinc-800 hover:border-zinc-700 hover:scale-105 transition-all flex flex-col items-center gap-3 w-40"
-                                >
-                                    <Upload className="w-8 h-8 text-zinc-400" />
-                                    <span className="text-sm font-medium text-zinc-300">Mon fichier</span>
-                                </button>
-                                
-                                <button
-                                    type="button"
-                                    onClick={() => cameraInputRef.current.click()}
-                                    className="p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800 shadow-sm hover:bg-zinc-800 hover:border-zinc-700 hover:scale-105 transition-all flex flex-col items-center gap-3 w-40"
-                                >
-                                    <Camera className="w-8 h-8 text-zinc-400" />
-                                    <span className="text-sm font-medium text-zinc-300">Prendre photo</span>
-                                </button>
+                                        <label
+                                            htmlFor="file-input"
+                                            className="p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800 shadow-sm hover:bg-zinc-800 hover:border-zinc-700 hover:scale-105 transition-all flex flex-col items-center gap-3 w-40 cursor-pointer"
+                                        >
+                                            <Upload className="w-8 h-8 text-zinc-400" />
+                                            <span className="text-sm font-medium text-zinc-300">Mon fichier</span>
+                                        </label>
+                                        
+                                        <label
+                                            htmlFor="camera-input"
+                                            className="p-6 rounded-2xl bg-zinc-900/80 border border-zinc-800 shadow-sm hover:bg-zinc-800 hover:border-zinc-700 hover:scale-105 transition-all flex flex-col items-center gap-3 w-40 cursor-pointer"
+                                        >
+                                            <Camera className="w-8 h-8 text-zinc-400" />
+                                            <span className="text-sm font-medium text-zinc-300">Prendre photo</span>
+                                        </label>
                             </div>
 
                             <h3 className="text-xl font-medium text-white mb-2">
