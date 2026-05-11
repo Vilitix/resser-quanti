@@ -3,7 +3,6 @@
 - Later on we could use the csv file to train a model to predict the item / barcode from the item name on receipt.
 - Improve the UI
 - Do a image to plastic (fill field in item structure in graphpipeline ) use YOLO ... 
-- Add in the website a thing so user can add image if can t take from open food fact or not enough good image from open food fact
 - improve pre processing of ocr output (take out useless lines but llm should still be able to find the lines of article (so maybe let price))
 -improve time of computation try tiny llm ... make benchmarks
 - make something to update off db plastic informations (the one we have in local)

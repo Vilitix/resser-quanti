@@ -1,11 +1,13 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Check, X, ShoppingBag, Store, Info, Package, Scale, ChevronRight, Database, Camera, ArrowLeft, Sparkles } from 'lucide-react';
+import { Check, X, ShoppingBag, Store, Info, Package, Scale, ChevronRight, Database, Camera, ArrowLeft, Sparkles, Upload } from 'lucide-react';
 import BarcodeScanner from './BarcodeScanner';
 
 const OFFImage = ({ barcode }) => {
     const [imageUrl, setImageUrl] = useState(null);
     const [loading, setLoading] = useState(true);
+    const fileInputRef = useRef(null);
+    const [uploading, setUploading] = useState(false);
 
     useEffect(() => {
         if (!barcode) return;
@@ -25,17 +27,70 @@ const OFFImage = ({ barcode }) => {
             .finally(() => setLoading(false));
     }, [barcode]);
 
+    const handleFileUpload = async (event) => {
+        const file = event.target.files[0];
+        if (!file) return;
+
+        setUploading(true);
+        const formData = new FormData();
+        formData.append('barcode', barcode);
+        formData.append('file', file);
+
+        try {
+            const response = await fetch('/api/product/image', {
+                method: 'POST',
+                body: formData,
+            });
+
+            if (response.ok) {
+                const result = await response.json();
+                console.log("Image uploaded successfully:", result);
+                // Create object URL to show the uploaded image immediately
+                setImageUrl(URL.createObjectURL(file));
+            } else {
+                console.error("Failed to upload image");
+            }
+        } catch (error) {
+            console.error("Error uploading image:", error);
+        } finally {
+            setUploading(false);
+        }
+    };
+
     if (loading) {
         return <div className="w-32 h-32 mx-auto bg-white/5 animate-pulse rounded-xl mb-4 flex items-center justify-center text-[10px] text-zinc-500">Chargement...</div>;
     }
 
-    if (!imageUrl) {
-        return null;
-    }
-
     return (
-        <div className="mb-6 flex justify-center">
-            <img src={imageUrl} alt="Produit Open Food Facts" className="max-h-48 rounded-xl object-contain bg-white/5 p-2 border border-white/10 shadow-lg" />
+        <div className="mb-6 flex flex-col items-center">
+            {imageUrl ? (
+                <img src={imageUrl} alt="Produit Open Food Facts" className="max-h-48 rounded-xl object-contain bg-white/5 p-2 border border-white/10 shadow-lg" />
+            ) : (
+                <div className="w-32 h-32 mx-auto bg-white/5 rounded-xl flex flex-col items-center justify-center text-zinc-500 border border-white/10 shadow-lg">
+                    <Camera className="w-8 h-8 opacity-50 mb-2" />
+                </div>
+            )}
+            <input 
+                type="file" 
+                ref={fileInputRef} 
+                onChange={handleFileUpload} 
+                accept="image/*" 
+                className="hidden" 
+            />
+            <button 
+                onClick={(e) => { e.preventDefault(); fileInputRef.current.click(); }}
+                disabled={uploading}
+                className="mt-3 px-3 py-1.5 flex items-center gap-2 text-[10px] font-bold uppercase tracking-wider bg-white/10 hover:bg-white/20 text-white rounded-lg transition-colors border border-white/10"
+            >
+                {uploading ? (
+                    "Upload..."
+                ) : (
+                    <>
+                        <Upload className="w-3.5 h-3.5" />
+                        {imageUrl ? "Remplacer l'image" : "Ajouter une image"}
+                    </>
+                )}
+            </button>
         </div>
     );
 };

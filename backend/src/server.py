@@ -97,6 +97,25 @@ async def add_plastic_data(data: PlasticDataInput, background_tasks: BackgroundT
         "plastic_info": updated_info
     }
 
+from fastapi import Form
+@app.post("/api/product/image")
+async def upload_product_image(barcode: str = Form(...), file: UploadFile = File(...)):
+    """Upload a custom image for a product that doesn't have a good one on OFF."""
+    try:
+        project_root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+        upload_dir = os.path.join(project_root, "backend", "data", "image_to_plastic", "user_uploads")
+        os.makedirs(upload_dir, exist_ok=True)
+        
+        ext = os.path.splitext(file.filename)[1]
+        save_path = os.path.join(upload_dir, f"{barcode}{ext}")
+        
+        with open(save_path, "wb") as buffer:
+            shutil.copyfileobj(file.file, buffer)
+            
+        return {"status": "success", "message": "Image saved successfully.", "path": save_path}
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=f"Failed to save product image: {str(e)}")
+
 @app.post("/api/upload")
 async def upload_file(file: UploadFile = File(...)):
     """
