@@ -243,6 +243,12 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                     <div className="flex items-center gap-2">
                         <span className="text-xs font-bold text-zinc-400 tracking-widest uppercase text-white">{chain}</span>
                     </div>
+                    {data.stats?.total_duration && (
+                        <div className="text-[10px] font-mono text-zinc-500 bg-white/5 px-2 py-1 rounded border border-white/5 flex items-center gap-1.5">
+                            <span className="w-1 h-1 rounded-full bg-zinc-700 animate-pulse"></span>
+                            {data.stats.total_duration}s
+                        </div>
+                    )}
                 </div>
 
                 <div className="p-4 md:p-6 overflow-y-auto max-h-[600px] scrollbar-hide">

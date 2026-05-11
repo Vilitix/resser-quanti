@@ -31,6 +31,13 @@ app.add_middleware(
 USE_LLM = ocr.device != "cpu" and pipelinellm.Llama is not None
 if not USE_LLM:
     print("WARNING: No GPU detected. Falling back to Regex-based extraction (extract_from_ocr).")
+else:
+    # Pre-load LLM at startup to avoid delay on first ticket
+    try:
+        print("Pre-loading LLM model...")
+        pipelinellm.get_llm()
+    except Exception as e:
+        print(f"FAILED to pre-load LLM: {e}")
 
 # Initialize mapping table (kept for the confirm endpoint)
 mapping_table = dictionnary_ticket.load_from_csv()
