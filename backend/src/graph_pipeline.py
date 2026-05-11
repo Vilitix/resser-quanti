@@ -147,26 +147,30 @@ def mapping_lookup_node(state: GraphState) -> Dict[str, Any]:
     """
     print("--- [NODE: MAPPING LOOKUP] ---", flush=True)
     t0 = time.time()
-    items = state.get("items", [])
-    chain = state.get("chain", "unknown")
-    mapping_table = _get_mapping_table()
+    try:
+        items = state.get("items", [])
+        chain = state.get("chain", "unknown")
+        mapping_table = _get_mapping_table()
 
-    for item in items:
-        if item.barcode:  # already resolved (shouldn't happen here, but guard anyway)
-            continue
-        barcode = (
-            dictionnary_ticket.is_in_table(mapping_table, item.normalized_name, chain)
-            or dictionnary_ticket.is_in_table(mapping_table, item.raw_line, chain)
-        )
-        if barcode:
-            item.barcode = barcode
-            item.source = "mapping"
-            print(f"  [MAPPING HIT] '{item.normalized_name}' -> {barcode}", flush=True)
+        for item in items:
+            if item.barcode:  # already resolved (shouldn't happen here, but guard anyway)
+                continue
+            barcode = (
+                dictionnary_ticket.is_in_table(mapping_table, item.normalized_name, chain)
+                or dictionnary_ticket.is_in_table(mapping_table, item.raw_line, chain)
+            )
+            if barcode:
+                item.barcode = barcode
+                item.source = "mapping"
+                print(f"  [MAPPING HIT] '{item.normalized_name}' -> {barcode}", flush=True)
 
-    return {
-        "items": items,
-        "stats": {**state.get("stats", {}), "mapping_lookup_duration": round(time.time() - t0, 2)},
-    }
+        return {
+            "items": items,
+            "stats": {**state.get("stats", {}), "mapping_lookup_duration": round(time.time() - t0, 2)},
+        }
+    except Exception as e:
+        print(f"Mapping Lookup Error: {e}", flush=True)
+        return {"error": f"Mapping Lookup Error: {e}"}
 
 
 
@@ -175,85 +179,101 @@ def brand_detection_node(state: GraphState) -> Dict[str, Any]:
     """Detects brands from the brands_db.brands_unique MongoDB collection."""
     print("--- [NODE: BRAND DETECTION (DB)] ---", flush=True)
     t0 = time.time()
-    items = state.get("items", [])
+    try:
+        items = state.get("items", [])
 
-    lookup = brand_lookup.BrandLookup.get_instance()
-    for item in items:
-        if not item.brand or item.brand.lower() == "none":
-            found = lookup.find_brands_in_text(item.normalized_name)
-            if not found:
-                found = lookup.find_brands_in_text(item.raw_line)
-            if found:
-                item.brand = found
+        lookup = brand_lookup.BrandLookup.get_instance()
+        for item in items:
+            if not item.brand or item.brand.lower() == "none":
+                found = lookup.find_brands_in_text(item.normalized_name)
+                if not found:
+                    found = lookup.find_brands_in_text(item.raw_line)
+                if found:
+                    item.brand = found
 
-    return {
-        "items": items,
-        "stats": {**state.get("stats", {}), "brand_detection_duration": round(time.time() - t0, 2)},
-    }
+        return {
+            "items": items,
+            "stats": {**state.get("stats", {}), "brand_detection_duration": round(time.time() - t0, 2)},
+        }
+    except Exception as e:
+        print(f"Brand Detection Error: {e}", flush=True)
+        return {"error": f"Brand Detection Error: {e}"}
 
 
 def clean_post_llm_node(state: GraphState) -> Dict[str, Any]:
     print("--- [NODE: CLEAN POST LLM] ---", flush=True)
     t0 = time.time()
-    items = state.get("items", [])
-    for item in items:
-        name = re.sub(r'^[\*\.\-\s]+', '', item.normalized_name).strip()
-        name = name.replace(',', '').replace('(', '').replace(')', '')
-        item.normalized_name = re.sub(r'\s+', ' ', name).strip()
-        if item.brand:
-            item.brand = item.brand.strip()
+    try:
+        items = state.get("items", [])
+        for item in items:
+            name = re.sub(r'^[\*\.\-\s]+', '', item.normalized_name).strip()
+            name = name.replace(',', '').replace('(', '').replace(')', '')
+            item.normalized_name = re.sub(r'\s+', ' ', name).strip()
+            if item.brand:
+                item.brand = item.brand.strip()
 
-    return {
-        "items": items,
-        "stats": {**state.get("stats", {}), "clean_post_llm_duration": round(time.time() - t0, 2)},
-    }
+        return {
+            "items": items,
+            "stats": {**state.get("stats", {}), "clean_post_llm_duration": round(time.time() - t0, 2)},
+        }
+    except Exception as e:
+        print(f"Clean Post LLM Error: {e}", flush=True)
+        return {"error": f"Clean Post LLM Error: {e}"}
 
 
 def fuzzy_enrichment_node(state: GraphState) -> Dict[str, Any]:
     print("--- [NODE: FUZZY ENRICHMENT] ---", flush=True)
     t0 = time.time()
-    items = state.get("items", [])
-    for item in items:
-        if not item.barcode and not getattr(item, 'is_bulk', False):
-            query_name = item.normalized_name
-            query_brand = item.brand or ""
-            matches = fuzzy_search.fuzzy_search_from_llm(item, limit=1)
-            if matches:
-                best = matches[0]
-                item.barcode = best.get("code")
-                item.source = "fuzzy"
-                item.db_name = best.get("product_name_fr") or best.get("product_name")
-                if best.get("brands"):
-                    item.brand = best.get("brands")
-                print(
-                    f"  [FUZZY HIT] '{query_name}' (brand: '{query_brand}') "
-                    f"-> '{item.db_name}' | score={best.get('score')} | details={best.get('match_details')}",
-                    flush=True
-                )
-            else:
-                print(f"  [FUZZY MISS] '{query_name}' (brand: '{query_brand}') -> no match", flush=True)
+    try:
+        items = state.get("items", [])
+        for item in items:
+            if not item.barcode and not getattr(item, 'is_bulk', False):
+                query_name = item.normalized_name
+                query_brand = item.brand or ""
+                matches = fuzzy_search.fuzzy_search_from_llm(item, limit=1)
+                if matches:
+                    best = matches[0]
+                    item.barcode = best.get("code")
+                    item.source = "fuzzy"
+                    item.db_name = best.get("product_name_fr") or best.get("product_name")
+                    if best.get("brands"):
+                        item.brand = best.get("brands")
+                    print(
+                        f"  [FUZZY HIT] '{query_name}' (brand: '{query_brand}') "
+                        f"-> '{item.db_name}' | score={best.get('score')} | details={best.get('match_details')}",
+                        flush=True
+                    )
+                else:
+                    print(f"  [FUZZY MISS] '{query_name}' (brand: '{query_brand}') -> no match", flush=True)
 
-    return {
-        "items": items,
-        "stats": {**state.get("stats", {}), "fuzzy_enrichment_duration": round(time.time() - t0, 2)},
-    }
+        return {
+            "items": items,
+            "stats": {**state.get("stats", {}), "fuzzy_enrichment_duration": round(time.time() - t0, 2)},
+        }
+    except Exception as e:
+        print(f"Fuzzy Enrichment Error: {e}", flush=True)
+        return {"error": f"Fuzzy Enrichment Error: {e}"}
 
 
 def get_plastic_info_node(state: GraphState) -> Dict[str, Any]:
     print("--- [NODE: GET PLASTIC INFO] ---", flush=True)
     t0 = time.time()
-    items = state.get("items", [])
-    for item in items:
-        if item.barcode:
-            info = dbtoplastic.get_plastic_info(item.barcode)
-            if "error" not in info:
-                item.plastic_info = info
-                item.db_name = info.get("product_name") or item.db_name
+    try:
+        items = state.get("items", [])
+        for item in items:
+            if item.barcode:
+                info = dbtoplastic.get_plastic_info(item.barcode)
+                if "error" not in info:
+                    item.plastic_info = info
+                    item.db_name = info.get("product_name") or item.db_name
 
-    return {
-        "items": items,
-        "stats": {**state.get("stats", {}), "get_plastic_info_duration": round(time.time() - t0, 2)},
-    }
+        return {
+            "items": items,
+            "stats": {**state.get("stats", {}), "get_plastic_info_duration": round(time.time() - t0, 2)},
+        }
+    except Exception as e:
+        print(f"Get Plastic Info Error: {e}", flush=True)
+        return {"error": f"Get Plastic Info Error: {e}"}
 
 
 _classification_model_payload = None
@@ -329,16 +349,13 @@ def barcode_to_plastic_node(state: GraphState) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 # 4. Flow logic
 # ---------------------------------------------------------------------------
-def check_ocr_success(state: GraphState):
-    return END if _has_error(state) else "clean"
-
-def check_error_after_clean(state: GraphState):
-    return END if _has_error(state) else "extract"
-
-def check_error_after_extract(state: GraphState):
-    return END if _has_error(state) else "clean_post_llm"
+def route_after_node(state: GraphState):
+    """Generic error checker for conditional edges."""
+    return "error" if _has_error(state) else "ok"
 
 def check_needed_fuzzy(state: GraphState):
+    if _has_error(state):
+        return "error"
     items = state.get("items", [])
     if not items:
         return "fuzzy"
@@ -363,23 +380,24 @@ workflow.add_node("barcode_to_plastic", barcode_to_plastic_node)
 
 workflow.set_entry_point("ocr")
 
-workflow.add_conditional_edges("ocr",   check_ocr_success,        {"clean":   "clean",   END: END})
-workflow.add_conditional_edges("clean", check_error_after_clean,   {"extract": "extract", END: END})
-workflow.add_conditional_edges("extract", check_error_after_extract, {"clean_post_llm": "clean_post_llm", END: END})
+workflow.add_conditional_edges("ocr",     route_after_node, {"ok": "clean",          "error": END})
+workflow.add_conditional_edges("clean",   route_after_node, {"ok": "extract",        "error": END})
+workflow.add_conditional_edges("extract", route_after_node, {"ok": "clean_post_llm", "error": END})
 
 # After cleaning: look up mapping FIRST (uses clean normalized_name), then detect brands
-workflow.add_edge("clean_post_llm",   "mapping_lookup")
-workflow.add_edge("mapping_lookup",   "brand_detection")
+workflow.add_conditional_edges("clean_post_llm", route_after_node, {"ok": "mapping_lookup", "error": END})
+workflow.add_conditional_edges("mapping_lookup", route_after_node, {"ok": "brand_detection", "error": END})
 
 workflow.add_conditional_edges(
     "brand_detection",
     check_needed_fuzzy,
-    {"fuzzy": "fuzzy_enrich", "plastic": "get_plastic_info"},
+    {"fuzzy": "fuzzy_enrich", "plastic": "get_plastic_info", "error": END},
 )
 
-workflow.add_edge("fuzzy_enrich",     "get_plastic_info")
-workflow.add_edge("get_plastic_info", "barcode_to_plastic")
-workflow.add_edge("barcode_to_plastic", END)
+workflow.add_conditional_edges("fuzzy_enrich", route_after_node, {"ok": "get_plastic_info", "error": END})
+workflow.add_conditional_edges("get_plastic_info", route_after_node, {"ok": "barcode_to_plastic", "error": END})
+workflow.add_conditional_edges("barcode_to_plastic", route_after_node, {"ok": END, "error": END})
+
 
 
 app_graph = workflow.compile()
