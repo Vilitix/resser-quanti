@@ -1,7 +1,44 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, X, ShoppingBag, Store, Info, Package, Scale, ChevronRight, Database, Camera, ArrowLeft, Sparkles } from 'lucide-react';
 import BarcodeScanner from './BarcodeScanner';
+
+const OFFImage = ({ barcode }) => {
+    const [imageUrl, setImageUrl] = useState(null);
+    const [loading, setLoading] = useState(true);
+
+    useEffect(() => {
+        if (!barcode) return;
+        setLoading(true);
+        // Reset image URL when barcode changes
+        setImageUrl(null);
+        fetch(`https://world.openfoodfacts.org/api/v0/product/${barcode}.json`)
+            .then(res => res.json())
+            .then(data => {
+                if (data && data.product && data.product.image_front_url) {
+                    setImageUrl(data.product.image_front_url);
+                } else if (data && data.product && data.product.image_url) {
+                    setImageUrl(data.product.image_url);
+                }
+            })
+            .catch(err => console.error("Error fetching OFF image", err))
+            .finally(() => setLoading(false));
+    }, [barcode]);
+
+    if (loading) {
+        return <div className="w-32 h-32 mx-auto bg-white/5 animate-pulse rounded-xl mb-4 flex items-center justify-center text-[10px] text-zinc-500">Chargement...</div>;
+    }
+
+    if (!imageUrl) {
+        return null;
+    }
+
+    return (
+        <div className="mb-6 flex justify-center">
+            <img src={imageUrl} alt="Produit Open Food Facts" className="max-h-48 rounded-xl object-contain bg-white/5 p-2 border border-white/10 shadow-lg" />
+        </div>
+    );
+};
 
 export default function ReceiptDetails({ data, onUpdateItem }) {
     const [selectedId, setSelectedId] = useState(null);
@@ -359,14 +396,17 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                                 </h4>
 
                                                 {selectedItem.code && (
-                                                    <a
-                                                        href={`https://fr.openfoodfacts.org/produit/${selectedItem.code}`}
-                                                        target="_blank"
-                                                        rel="noopener noreferrer"
-                                                        className="inline-flex items-center gap-2 text-[10px] text-zinc-400 hover:text-white transition-colors underline underline-offset-4 mb-6"
-                                                    >
-                                                        Vérifier sur Open Food Facts <ChevronRight className="w-3 h-3" />
-                                                    </a>
+                                                    <div className="flex flex-col items-center">
+                                                        <OFFImage barcode={selectedItem.code} />
+                                                        <a
+                                                            href={`https://fr.openfoodfacts.org/produit/${selectedItem.code}`}
+                                                            target="_blank"
+                                                            rel="noopener noreferrer"
+                                                            className="inline-flex items-center gap-2 text-[10px] text-zinc-400 hover:text-white transition-colors underline underline-offset-4 mb-6"
+                                                        >
+                                                            Vérifier sur Open Food Facts <ChevronRight className="w-3 h-3" />
+                                                        </a>
+                                                    </div>
                                                 )}
 
                                                 {!showPlasticForm ? (

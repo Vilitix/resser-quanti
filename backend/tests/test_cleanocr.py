@@ -60,42 +60,15 @@ Reçu BON DE REDUCTION
 --- End Test ---
     """
 
-print("--- TEXTE ORIGINAL ---")
-print(sample_receipt)
-print("\n" + "="*30 + "\n")
+def test_cleanocr_removes_unwanted_text():
+    cleaned = cleanocr.clean_ocr_text(sample_receipt)
 
-# Run the cleaning function
-cleaned = cleanocr.clean_ocr_text(sample_receipt)
+    should_remove = ["TOTAL", "TVA", "Ticket", "Caisse", "www.auchan.fr", "REMISE"]
+    should_keep = ["VERGERS ASTERIX", "QUAKER CRUESLI", "SUZIWAN SAUCE SOJA"]
 
-print("--- TEXTE NETTOYÉ ---")
-print(cleaned)
+    for word in should_remove:
+        assert not re.search(r'\b' + re.escape(word) + r'\b', cleaned, re.IGNORECASE), f"'{word}' aurait dû être supprimé."
 
-# Verification steps
-print("\n" + "="*30 + "\n")
-print("VERIFICATION DU NETTOYAGE:")
+    for word in should_keep:
+        assert word in cleaned, f"'{word}' aurait dû être conservé."
 
-should_remove = ["TOTAL", "TVA", "Ticket", "Caisse", "www.auchan.fr", "REMISE"]
-should_keep = ["VERGERS ASTERIX", "QUAKER CRUESLI", "SUZIWAN SAUCE SOJA"]
-
-all_passed = True
-for word in should_remove:
-    # Check case-insensitive for removed words as cleanocr might leave some if casing differs and regex isn't robust enough, 
-    # but our regexes use re.IGNORECASE.
-    # We'll check if the word exists significantly in the output.
-    if re.search(r'\b' + re.escape(word) + r'\b', cleaned, re.IGNORECASE):
-        print(f"[ECHEC] '{word}' aurait dû être supprimé.")
-        all_passed = False
-    else:
-        print(f"[OK] '{word}' a bien été supprimé.")
-
-for word in should_keep:
-    if word not in cleaned:
-        print(f"[ECHEC] '{word}' aurait dû être conservé.")
-        all_passed = False
-    else:
-        print(f"[OK] '{word}' est bien présent.")
-
-if all_passed:
-    print("\nSUCCÈS: Le script de nettoyage fonctionne comme prévu !")
-else:
-    print("\nECHEC: Certains éléments n'ont pas été traités correctement.")

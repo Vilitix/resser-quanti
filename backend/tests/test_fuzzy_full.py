@@ -283,26 +283,14 @@ data2= {
   "chain": "leclerc"
 }
 
-def run_test():
-    print(f"Running Fuzzy Search Test on {len(data2['items'])} items...\n")
-    
+def test_fuzzy_search_finds_items():
     found_count = 0
     
-    for item in data2["items"]:
-        print(f"Input: Name='{item['normalized_name']}', Brand='{item['brand']}'")
-        
+    # We only test a subset to keep the test fast
+    for item in data2["items"][:5]:
         matches = fuzzy_search_from_llm(item, limit=1)
-        
         if matches:
-            m = matches[0]
-            print(f"Match: [{m['score']}] {m['product_name_fr'] or m['product_name']} ({m['brands']})")
-            # print(f"Details: {m['match_details']}")
             found_count += 1
-        else:
-            print("No match found")
-        print("-" * 40)
         
-    print(f"\nTest Complete. Found {found_count}/{len(data2['items'])} items.")
+    assert found_count > 0, "Should find at least one match via fuzzy search"
 
-if __name__ == "__main__":
-    run_test()
