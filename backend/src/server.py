@@ -48,16 +48,18 @@ async def confirm_mapping(item_name: str, chain: str, barcode: str):
     Graphpipeline.invalidate_mapping_cache()  # keep pipeline cache in sync
 
     # 2. Get enriched info immediately
-    info = dbtoplastic.get_plastic_info(barcode)
+    is_bulk = barcode.upper() == "VRAC"
+    info = dbtoplastic.get_plastic_info(barcode) if not is_bulk else {}
     
     return {
         "status": "success", 
         "message": f"Mapping saved for {item_name}",
         "item_update": {
-            "code": barcode,
-            "db_name": info.get("product_name") if "error" not in info else None,
+            "code": barcode if not is_bulk else None,
+            "db_name": info.get("product_name") if "error" not in info else ( "VRAC" if is_bulk else None),
             "plastic_info": info if "error" not in info else None,
-            "source": "mapping" # User just manually mapped it
+            "source": "mapping", # User just manually mapped it
+            "is_bulk": is_bulk
         }
     }
 

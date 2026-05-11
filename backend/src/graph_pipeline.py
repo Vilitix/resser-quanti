@@ -160,7 +160,8 @@ def mapping_lookup_node(state: GraphState) -> Dict[str, Any]:
                 or dictionnary_ticket.is_in_table(mapping_table, item.raw_line, chain)
             )
             if barcode:
-                item.barcode = barcode
+                item.barcode = barcode if barcode.upper() != "VRAC" else None
+                item.is_bulk = barcode.upper() == "VRAC"
                 item.source = "mapping"
                 print(f"  [MAPPING HIT] '{item.normalized_name}' -> {barcode}", flush=True)
 
@@ -233,17 +234,28 @@ def fuzzy_enrichment_node(state: GraphState) -> Dict[str, Any]:
                 matches = fuzzy_search.fuzzy_search_from_llm(item, limit=1)
                 if matches:
                     best = matches[0]
-                    item.barcode = best.get("code")
-                    item.source = "fuzzy"
-                    item.db_name = best.get("product_name_fr") or best.get("product_name")
-                    if best.get("brands"):
-                        item.brand = best.get("brands")
-                    print(
-                        f"  [FUZZY HIT] '{query_name}' (brand: '{query_brand}') "
-                        f"-> '{item.db_name}' | score={best.get('score')} | details={best.get('match_details')}",
-                        flush=True
-                    )
+                    score = best.get("score", 0.0)
+                    
+                    if score < 0.5:
+                        item.source = "fuzzy_low_score"
+                        item.db_name = None
+                        item.barcode = None
+                        print(f"  [FUZZY SKIP] '{query_name}' score={score} < 0.5 -> marking not found", flush=True)
+                    else:
+                        item.barcode = best.get("code")
+                        item.source = "fuzzy"
+                        item.db_name = best.get("product_name_fr") or best.get("product_name")
+                        if best.get("brands"):
+                            item.brand = best.get("brands")
+                        print(
+                            f"  [FUZZY HIT] '{query_name}' (brand: '{query_brand}') "
+                            f"-> '{item.db_name}' | score={score} | details={best.get('match_details')}",
+                            flush=True
+                        )
                 else:
+                    item.source = "fuzzy_low_score"
+                    item.db_name = None
+                    item.barcode = None
                     print(f"  [FUZZY MISS] '{query_name}' (brand: '{query_brand}') -> no match", flush=True)
 
         return {

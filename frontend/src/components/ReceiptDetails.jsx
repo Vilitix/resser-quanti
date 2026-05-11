@@ -263,6 +263,7 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                 const hasPlastic = item.plastic_info?.has_plastic;
                                 const isSelected = selectedId === index;
                                 const isFuzzy = item.source === 'fuzzy';
+                                const isNotFound = item.source === 'fuzzy_low_score' || item.source === 'not_found';
                                 const confirmationStatus = confirmedItems[index];
 
                                 return (
@@ -270,12 +271,13 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                         key={index}
                                                 variants={itemAnim}
                                                 onClick={() => {
+                                                    if (isNotFound) return;
                                                     if (rejectedItemIndex !== index) {
                                                         setSelectedId(isSelected ? null : index);
                                                         setRejectedItemIndex(null);
                                                     }
                                                 }}
-                                                className={`group flex items-center gap-4 w-full text-left py-3 px-4 rounded-xl border transition-all duration-300 cursor-pointer ${isSelected
+                                                className={`group flex items-center gap-4 w-full text-left py-3 px-4 rounded-xl border transition-all duration-300 ${isNotFound ? 'cursor-not-allowed opacity-50' : 'cursor-pointer'} ${isSelected
                                                     ? 'bg-white/[0.04] border-zinc-700 shadow-sm'
                                                     : 'hover:bg-white/[0.02] border-transparent hover:border-white/5'
                                                     }`}
@@ -293,7 +295,12 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                                             <Database className="w-3 h-3 text-zinc-600" title="Found in local DB" />
                                                         )}
                                                     </div>
-                                                    {item.db_name && (
+                                                    {isNotFound && (
+                                                        <span className="text-[10px] text-red-500/70 truncate uppercase font-bold tracking-wider block mt-1">
+                                                            X Not Found
+                                                        </span>
+                                                    )}
+                                                    {!isNotFound && item.db_name && (
                                                         <span className="text-[10px] text-zinc-600 truncate opacity-70 block">
                                                             ID: {item.db_name}
                                                         </span>
@@ -462,12 +469,20 @@ export default function ReceiptDetails({ data, onUpdateItem }) {
                                                         </button>
 
                                                         <button
+                                                            onClick={(e) => handleConfirm(e, selectedId, selectedItem, 'VRAC')}
+                                                            className="w-full py-3 px-4 bg-yellow-500/10 hover:bg-yellow-500/20 text-yellow-500 text-[10px] font-bold uppercase tracking-widest rounded-lg border border-yellow-500/20 transition-all flex items-center justify-center gap-2"
+                                                        >
+                                                            <Scale className="w-3.5 h-3.5" />
+                                                            C'est du vrac
+                                                        </button>
+
+                                                        <button
                                                             onClick={(e) => {
                                                                 e.stopPropagation();
                                                                 setPlasticFormData(prev => ({ ...prev, barcode: selectedItem.code || '' }));
                                                                 setShowPlasticForm(true);
                                                             }}
-                                                            className="w-full py-3 px-4 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 text-[10px] font-bold uppercase tracking-widest rounded-lg border border-blue-500/20 transition-all flex items-center justify-center gap-2 mt-4"
+                                                            className="w-full py-3 px-4 bg-blue-500/10 hover:bg-blue-500/20 text-blue-400 text-[10px] font-bold uppercase tracking-widest rounded-lg border border-blue-500/20 transition-all flex items-center justify-center gap-2"
                                                         >
                                                             <Database className="w-3.5 h-3.5" />
                                                             Ajouter données plastique
