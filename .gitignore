@@ -15,3 +15,5 @@ cleandataset/data/final_dataset
 *.blg
 *.bst 
 *.cls
+/paper/*svg-tex*
+/paper/svg-inkscape/

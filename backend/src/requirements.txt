@@ -15,6 +15,7 @@ beautifulsoup4
 torchvision
 pytesseract
 langgraph
+requests
 typing
 opencv-python
 pandas

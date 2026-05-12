@@ -415,6 +415,24 @@ workflow.add_conditional_edges("barcode_to_plastic", route_after_node, {"ok": EN
 app_graph = workflow.compile()
 
 
+def export_pipeline_graph_png(output_path: str | None = None) -> str:
+    """Write a PNG of the LangGraph workflow (Mermaid render via langchain_core).
+
+    Default path is ``receipt_pipeline_graph.png`` next to this module.
+    Requires network access unless you switch draw_method to Pyppeteer locally.
+    """
+    path = output_path or os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "receipt_pipeline_graph.png",
+    )
+    app_graph.get_graph().draw_mermaid_png(
+        output_file_path=path,
+        max_retries=3,
+        retry_delay=1.0,
+    )
+    return path
+
+
 # ---------------------------------------------------------------------------
 # 6. Public runner (used by tests / CLI)
 # ---------------------------------------------------------------------------
@@ -433,3 +451,9 @@ def run_receipt_pipeline(file_path: str, use_llm: bool = True):
 
 if __name__ == "__main__":
     print("Graph Ready.")
+    try:
+        out = export_pipeline_graph_png()
+        print(f"Pipeline graph PNG written to: {out}", flush=True)
+    except Exception as e:
+        print(f"Could not export graph PNG (network or deps): {e}", flush=True)
+

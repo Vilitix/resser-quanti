@@ -10,6 +10,27 @@
 \usepackage[utf8]{inputenc}
 
 \usepackage{graphicx}
+% ----- Pipeline figure (\texttt{paper/pipeline.svg}) -----
+% pdfLaTeX cannot read SVG; with the \texttt{svg} package, each build runs Inkscape on the SVG
+% (vector, same idea as opening the file in a browser). Requirements:
+%   * LaTeX: \texttt{svg.sty} (Debian/Ubuntu: \texttt{sudo apt install texlive-latex-extra})
+%   * Inkscape on PATH (\texttt{sudo apt install inkscape})
+%   * Compile from \texttt{paper/} with shell escape:
+%         pdflatex -shell-escape main.tex
+%     or:  latexmk -pdf main.tex   (uses \texttt{paper/.latexmkrc})
+% If \texttt{svg.sty} is missing, the preamble falls back to \texttt{pipeline.pdf}; create it with:
+%     inkscape pipeline.svg -o pipeline.pdf --export-type=pdf
+\IfFileExists{svg.sty}{%
+  \usepackage{svg}%
+  \svgpath{{./}}%
+  \newcommand{\pipelinefigure}{%
+    \includesvg[width=\columnwidth, height=0.48\textheight, keepaspectratio, inkscapelatex=false]{pipeline}%
+  }%
+}{%
+  \newcommand{\pipelinefigure}{%
+    \includegraphics[width=\columnwidth, height=0.48\textheight, keepaspectratio]{pipeline.pdf}%
+  }%
+}
 \usepackage{amsmath}
 \usepackage[hyphens]{url}
 % Long file paths must not use \verb (no line breaks). Permit breaks like xurl-style.
@@ -26,7 +47,7 @@
 
 \hyphenation{Open-Food-Facts}
 
-\newcommand{\filepath}[1]{\begingroup\setlength{\emergencystretch}{2.5em}\url{#1}\endgroup}
+\DeclareRobustCommand{\filepath}[1]{\begingroup\setlength{\emergencystretch}{2.5em}\url{#1}\endgroup}
 
 \begin{document}
 
@@ -62,6 +83,14 @@ RESSER Quanti addresses these challenges with a hybrid approach. The system comb
 
 \section{System Overview}
 The processing pipeline is organized in sequential steps. First, input images are preprocessed before being passed to the OCR module. The extracted text is then cleaned to remove noise. After that, product names are normalized using either an LLM or rule-based methods. The normalized outputs are matched with the Open Food Facts database to retrieve additional metadata, which is then used for plastic prediction.
+
+\begin{figure}[!t]
+\centering
+\pipelinefigure
+\caption{End-to-end receipt processing and plastic-related enrichment as in the RESSER Quanti prototype: OCR and cleaning, extraction (including LLM-based line parsing where enabled), mapping and brand detection against open databases, fuzzy product linking, plastic packaging readout from Open Food Facts, and downstream estimation paths. The diagram is schematic; executable orchestration follows a LangGraph workflow in the implementation.}
+\label{fig:pipeline-overview}
+\end{figure}
+Figure~\ref{fig:pipeline-overview} sketches this flow at the level of modules and data stores.
 
 The system is containerized using Docker to simplify deployment. GPU support is available when the appropriate environment is configured.
 
@@ -260,6 +289,7 @@ Overall, the results suggest that textual features provide most of the useful in
 RESSER Quanti demonstrates that combining OCR, LLMs, and lightweight machine learning can address receipt understanding and environmental analysis tasks. The system is designed to be practical and adaptable to different hardware environments. Future work includes improving metadata quality and exploring more specialized models.
 
 \section*{Acknowledgment}
+Catalina Suescun Gonzalez and Alex Gabriel for supervision and guidance.
 The authors thank Open Food Facts contributors for open product data and imagery.
 
 \bibliographystyle{IEEEtran}
