@@ -1,8 +1,7 @@
-- add field we can sort like certain categories (fruit, legumes, etc) to speed up fuzzy matching. Can bring smart other ideas.
-- Fallback done, need a way to scrap the solution (which is given differently than the previous model)
-- Later on we could use the csv file to train a model to predict the item / barcode from the item name on receipt.
+- Improve a lot the no gpu pipeline 
+- make a way to add suggestion for abreviation by the llm or by users
+- improve text to plastics results
 - Improve the UI
-- Do a image to plastic (fill field in item structure in graphpipeline ) use YOLO ... 
 - improve pre processing of ocr output (take out useless lines but llm should still be able to find the lines of article (so maybe let price))
 -improve time of computation try tiny llm ... make benchmarks
 - make something to update off db plastic informations (the one we have in local)
@@ -81,7 +80,7 @@ in discussion add more details
 attention consistence abreviatin e t entre parenthese () 
 
 
-rather than asking and answering questions myself i should propose result not with we 
+rather than asking and answering questions myself i should propose result in a passive voice  
 
 conclusion presenting resser quanti rather than putting it plainly 
 
