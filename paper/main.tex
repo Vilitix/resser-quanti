@@ -73,7 +73,7 @@
 \maketitle
 
 \begin{abstract}
-This paper addresses a consumer-facing research question: which modelling strategy most reliably estimates plastic packaging from grocery receipts when product knowledge is drawn from the open Open Food Facts database. A full prototype pipeline is presented and evaluated under weak, crowd-sourced labels. The experiments compare classical sparse text models, dense text embeddings, and vision-derived signals; on the held-out audits reported here, structured text and embeddings substantially outperform image-only encoders, while remaining compatible with commodity hardware. The contribution is both methodological (what signal to trust) and practical (receipt capture as an alternative to barcode-by-barcode entry).
+This paper addresses a consumer-facing research question: which modelling strategy most reliably estimates plastic packaging from grocery receipts. A full prototype pipeline is presented and evaluated under crowd-sourced labels. The experiments compare classical sparse text models, dense text embeddings, and vision-derived signals; on the held-out audits reported here, structured text and embeddings substantially outperform image-only encoders, while remaining compatible with commodity hardware. The contribution is both methodological (what signal to trust) and practical (receipt capture as an alternative to barcode-by-barcode entry).
 \end{abstract}
 
 \begin{IEEEkeywords}
@@ -109,22 +109,48 @@ Only after ticket text has been tied to a product graph does the research questi
 \label{sec:methodology}
 
 \subsection{Problem Analysis and Design Criteria}
-The project starts from a practical constraint: a user can provide a receipt or product image, but cannot be expected to manually enter every barcode and packaging component. The system must therefore solve three subproblems. First, it must extract product lines from noisy receipts. Second, it must map these lines to known products or at least to usable metadata. Third, it must estimate plastic presence or mass even when the database labels are sparse, approximate, or inconsistent.
+\label{sec:problem-analysis}
 
-Design criteria were derived from this analysis. The pipeline should be reproducible on a local workstation, degrade gracefully on CPU-only machines, avoid expensive API calls in the default path, and expose uncertain matches instead of silently filling incorrect barcodes. The chosen solution is consequently not a single monolithic model. It is a modular workflow in which OCR, cleaning, normalization, product linking, and plastic prediction can be inspected independently.
+\paragraph{Technical problem}
+The deployed system accepts a \emph{raster} grocery receipt (camera photo or PDF render) and must emit, for each salient product line, an estimate of plastic packaging presence and/or mass in grams. No calibrated weigh-scale is available at inference time: supervision is limited to Open Food Facts (OFF) rows linked from the ticket, and OFF packaging fields are crowd-sourced, partially filled, and not guaranteed to refer to the same physical scope as the line on the receipt. The core technical difficulty is therefore \emph{compounding error} across heterogeneous representations---pixels, noisy Unicode strings, sparse catalogue keys, weak numeric labels---rather than a single well-posed classifier.
+
+\paragraph{Information bottlenecks}
+Four boundaries dominate failure modes. (i)~\textbf{Sensor$\rightarrow$text:} small fonts, skew, thermal noise, and decorative logos limit OCR character accuracy; any substitution propagates to all downstream stages. (ii)~\textbf{Text$\rightarrow$product key:} ticket lines omit barcodes, abbreviate product names, and reorder tokens relative to OFF naming conventions, so exact string equality is unusable and retrieval must tolerate ambiguity. (iii)~\textbf{Product key$\rightarrow$features:} even after a row is chosen, relevant packaging text and numerics are spread across multiple columns with inconsistent encodings. (iv)~\textbf{Features$\rightarrow$grams:} declared weights may aggregate several components, omit films or lids, or reflect contributor guesses, so regression targets behave as noisy surrogates rather than instrument readings.
+
+\paragraph{Required pipeline stages}
+These bottlenecks force a \emph{sequential} architecture; skipping a stage shifts the same burden onto a later module with strictly less information. The minimal chain is:
+\begin{enumerate}
+  \item \textbf{Geometric and radiometric preparation} (crop, deskew, resize) so that OCR operates on a stable signal budget.
+  \item \textbf{Line OCR} to recover an ordered text transcript, with a CPU-capable fallback when GPU capacity is absent.
+  \item \textbf{Heuristic cleaning} to strip headers, loyalty banners, phone numbers, and HTML artefacts that are not product inventory.
+  \item \textbf{Semantic line normalisation} to expand retailer-specific abbreviations into strings comparable to catalogue text (rules where safe, otherwise contextual models).
+  \item \textbf{Constrained retrieval and scoring} to map each line to zero or one OFF row without linear scans over the full corpus, and to surface confidence when the match is weak.
+  \item \textbf{Feature materialisation} from the linked row (text fields, counts, optional pack image) into vectors usable by classical or gradient-boosted learners.
+  \item \textbf{Plastic estimation heads} (binary classifiers, sparse-text regressors, frozen-embedding regressors) trained under the weak labels described in Section~\ref{sec:plastic-data}.
+\end{enumerate}
+Stages~1--5 are necessary conditions: if OCR or linking fails, stages~6--7 optimise the wrong product or garbage text. Stage~6 is where multimodal signals enter; stage~7 is where the research question about ``most performant signal'' is finally well-defined.
+
+\paragraph{Design criteria}
+The study adopts the following \emph{methodological} commitments so that results in Section~\ref{sec:results} can be read as evidence about information flow under weak supervision, rather than as an opaque system score:
+\begin{itemize}
+  \item \textbf{Stage-wise falsifiability:} every block emits inspectable intermediates (image path, raw transcript, cleaned lines, normalised strings, match scores). This supports ablations and error accounting: a plastic-metric failure can be traced to OCR, to linkage, or to the estimator itself.
+  \item \textbf{Controlled experimental regimes:} GPU-enriched and CPU-only configurations are treated as explicit conditions when comparing latency--accuracy trade-offs, not merely as deployment options, so that performance claims remain tied to stated hardware budgets.
+  \item \textbf{Bounded candidate retrieval:} search is deliberately narrowed to small indexed subsets before scoring. The goal is to keep linking errors \emph{interpretable}---confounding from exhaustive nearest-neighbour search over the full catalogue is avoided because it would mix retrieval noise with model bias in ways that are hard to analyse.
+  \item \textbf{Explicit partial identification:} ambiguous or low-confidence matches are surfaced instead of silently imputing barcodes, so downstream models ingest missingness or uncertainty that reflects the true identification set rather than a forced point estimate.
+  \item \textbf{Reproducible measurement protocol:} exports, checkpoints, and training scripts are versioned so that numeric tables can be recomputed without undeclared API or data drift; containerisation is used in service of that audit trail.
+  \item \textbf{Label-aware reporting:} models are fit on filtered OFF dumps but headline plastic errors are also reported on a visually reconciled holdout (Section~\ref{sec:plastic-data}), separating in-distribution fit from the stricter notion of agreement between label, text, and pack evidence.
+\end{itemize}
+The subsections below instantiate stages~1--7; evaluation focuses on where information is actually recovered (Section~\ref{sec:results}).
 
 \subsection{Overall Architecture}
-The processing pipeline is organized in sequential steps. First, input images are preprocessed before being passed to the OCR module. The extracted text is then cleaned to remove noise. After that, product names are normalized using either an LLM or rule-based methods. The normalized outputs are matched with the Open Food Facts database to retrieve additional metadata, which is then used for plastic prediction.
-
 \begin{figure}[!t]
 \centering
 \pipelinefigure
 \caption{End-to-end pipeline (schematic).}
 \label{fig:pipeline-overview}
 \end{figure}
-Figure~\ref{fig:pipeline-overview} summarises how a receipt image is turned into enriched product rows: preprocessing and OCR, optional LLM-based line normalisation, brand hints and fuzzy linking against a local Open Food Facts (OFF) mirror, packaging-field readout, and finally the plastic classification/regression paths evaluated in Section~\ref{sec:results}. Arrows are logical dependencies only; the running service chains these stages through a LangGraph workflow in the implementation code.
 
-The system is containerized using Docker to simplify deployment. GPU support is available when the appropriate environment is configured.
+\noindent Figure~\ref{fig:pipeline-overview} instantiates the stage decomposition of Section~\ref{sec:problem-analysis} as executable modules: preprocessing, OCR, cleaning, optional LLM normalisation, brand-assisted fuzzy linking against a local OFF mirror, packaging-field readout, and plastic estimation heads. Arrows denote logical dataflow; the production service composes them through a LangGraph workflow. Docker Compose packages the services, and optional GPU profiles enable CUDA-backed OCR and instruction models without altering the analytical boundaries between stages. The remainder of Section~\ref{sec:methodology} walks through implementation choices for each stage in order.
 
 \subsection{Processing Pipeline and Optimization}
 
@@ -203,10 +229,14 @@ Gradient Boosting & 0.728 $\pm$ 0.022\\
 Linear SVC & 0.735 $\pm$ 0.032 \\
 \hline
 \end{tabular}
-\end{table}
-
-\noindent\textbf{Reading Table~\ref{tab:classif}.}
+\par\nobreak
+\kern1.5\baselineskip
+\noindent\begin{minipage}[t]{\columnwidth}
+\raggedright\small
+Reading this table.
 The column reports the \emph{weighted} F1 score (between $0$ and $1$, higher is better). Weights are proportional to class support, so neither ``always plastic'' nor ``always no plastic'' can hide poor recall on the minority class. The \emph{dummy} row is a sanity baseline that blindly predicts the most frequent label every time: its F1 ($\approx 0.33$) shows how little signal majority voting carries under imbalance. The other rows are standard sklearn estimators fed with the same sparse text features. Logistic regression reaches $\mathbf{0.769 \pm 0.015}$, i.e.\ on average $77\%$ harmonic balance between precision and recall once class sizes are taken into account. Random forests and gradient boosting sit a few points lower, which suggests that the discriminative structure is largely \emph{linear} in the current feature space---good news for deployment because linear models stay small and interpretable even when labels are noisy.
+\end{minipage}
+\end{table}
 
 \subsubsection{Regression Task}
 The weight of plastic packaging is estimated using a regression model based on TF-IDF text features and a small set of numeric attributes, such as packaging count and total quantity. The model was trained on 5,650 filtered samples after removing outliers.
@@ -230,30 +260,42 @@ Old TF-IDF (uni.) & 7.445 $\pm$ 0.342 & 7.377 & 0.5934 \\
 \textbf{New TF-IDF (Bigrams)} & \textbf{7.355 $\pm$ 0.291} & \textbf{7.319} & \textbf{0.5998} \\
 \hline
 \end{tabular}
+\par\nobreak
+\kern1.5\baselineskip
+\noindent\begin{minipage}[t]{\columnwidth}
+\raggedright\small
+Reading this table.
+Each configuration predicts a continuous \emph{declared plastic mass in grams} from the same OFF-derived table ($\sim$5{,}650 products after outlier removal; see Section~\ref{sec:plastic-data}). RMSE (root mean squared error) is the square root of the average squared mistake: if RMSE${}=7$\,g, a typical prediction misses by roughly that magnitude, with large errors penalised more than small ones. The first RMSE column aggregates five inner cross-validation folds on the training pool (mean $\pm$ std). The \emph{Test RMSE} column is a single evaluation on the held-out split used for the bigram sweep (same protocol as the TF--IDF grid search). $R^2$ measures the fraction of label variance explained relative to predicting the global mean every time ($0$ for the dummy, higher is better). The dummy row therefore anchors the scale: always guessing the dataset mean yields RMSE${}\approx 11.4$\,g and $R^2{=}0$. Upgrading TF--IDF to bigrams on the ``Shapes \& materials'' field plus doubling \texttt{max\_features} drops test RMSE to $\approx 7.3$\,g ($\approx 36\%$ relative improvement) and lifts $R^2$ to $\approx 0.6$, meaning most but not all variance is still unexplained---consistent with crowd-sourced packaging weights that are only loosely comparable to laboratory weighings. Feature-importance traces (not tabulated) attribute $\approx 99\%$ of the gain to text tokens rather than the handful of numeric counters, which confirms that language fields carry the operational signal for this weakly supervised target.
+\end{minipage}
 \end{table}
 
-\noindent\textbf{Reading Table~\ref{tab:regression-performance}.}
-Each configuration predicts a continuous \emph{declared plastic mass in grams} from the same OFF-derived table ($\sim$5{,}650 products after outlier removal; see Section~\ref{sec:plastic-data}). RMSE (root mean squared error) is the square root of the average squared mistake: if RMSE${}=7$\,g, a typical prediction misses by roughly that magnitude, with large errors penalised more than small ones. The first RMSE column aggregates five inner cross-validation folds on the training pool (mean $\pm$ std). The \emph{Test RMSE} column is a single evaluation on the held-out split used for the bigram sweep (same protocol as the TF--IDF grid search). $R^2$ measures the fraction of label variance explained relative to predicting the global mean every time ($0$ for the dummy, higher is better). The dummy row therefore anchors the scale: always guessing the dataset mean yields RMSE${}\approx 11.4$\,g and $R^2{=}0$. Upgrading TF--IDF to bigrams on the ``Shapes \& materials'' field plus doubling \texttt{max\_features} drops test RMSE to $\approx 7.3$\,g ($\approx 36\%$ relative improvement) and lifts $R^2$ to $\approx 0.6$, meaning most but not all variance is still unexplained---consistent with crowd-sourced packaging weights that are only loosely comparable to laboratory weighings. Feature-importance traces (not tabulated) attribute $\approx 99\%$ of the gain to text tokens rather than the handful of numeric counters, which confirms that language fields carry the operational signal for this weakly supervised target.
-
 \subsection{Vision-Based Enrichment}
-The Open Food Facts (OFF) database alone is not always sufficient to estimate plastic mass accurately, so visual features are incorporated using a vision-language model (VLM). Product images come from the OFF S3 mirror discussed in Section~\ref{sec:plastic-data} (4,858 products with retrieved photos out of the larger weight-labelled pool); whenever visually faithful supervision is required, the hand-verified 120-item test split from the same section is used. Several local models were evaluated, including \texttt{qwen2p5\_vl\_7b}, \texttt{qwen3p5\_9b}, and \texttt{gemma4\_e4b\_it}. Example output:
-\begin{quote}
-\raggedright
-\normalfont\normalsize\ttfamily\setlength{\emergencystretch}{3em}% same body size as running text (IEEEtran 10pt)
-\textbf{Example (Gemma\,4 excerpt):}\\[2pt]
-object: Snack product (crackers/biscuits).\\
-package\_parts: Outer cardboard box/sleeve.\\
-visible\_material\_hints: Cardboard (for the outer packaging). The actual\\
-\quad product is visible as small, roundish, baked goods.\\
-visible\_size\_or\_quantity\_text: ``70 g'' based on visible text.\\
-plastic\_likelihood\_by\_part: Low (mostly cardboard).\\
-notes\_for\_weight\_estimation: Net weight explicitly stated as 70\,g; packaging\\
-\quad mostly light cardboard.
-\end{quote}
+The Open Food Facts (OFF) database alone is not always sufficient to estimate plastic mass accurately, so visual features are incorporated using a vision-language model (VLM). Product images come from the OFF S3 mirror discussed in Section~\ref{sec:plastic-data} (4,858 products with retrieved photos out of the larger weight-labelled pool); whenever visually faithful supervision is required, the hand-verified 120-item test split from the same section is used. Several local models were evaluated, including \texttt{qwen2p5\_vl\_7b}, \texttt{qwen3p5\_9b}, and \texttt{gemma4\_e4b\_it}. Prompt wording and the set of requested fields were iterated many times (shorter vs.\ richer templates, optional free-text slots, stricter enums). Among those GGUF runs, \textbf{Gemma\,4 E4B-it} yielded the \emph{least brittle} structured captions for parsing experiments, but it is \textbf{not} part of the final deployed stack: the reported plastic-weight improvements come from \textbf{Qwen3-Embedding-4B} (Section~\ref{sec:embedding-regression}), not from shipping Gemma\,4 for pack captions.
 
-Based on these experiments, \textbf{Gemma 4 E4B-it} was selected for the pipeline.
+\noindent\begin{minipage}[t]{\columnwidth}
+\centering
+\includegraphics[width=\columnwidth]{3276320001776.jpg}
+\vspace{0.4\baselineskip}
+\begin{minipage}{\columnwidth}
+\footnotesize\ttfamily\raggedright\setlength{\emergencystretch}{2.5em}
+object: The image shows a rectangular box/carton containing cookies. I will use a short visible description.\\
+package\_parts: box,carton\\
+visible\_material\_hints: cardboard\\
+visible\_size\_or\_quantity\_text: unknown\\
+plastic\_likelihood\_by\_part: box=low,carton=low\\
+notes\_for\_weight\_estimation: category=snack;fill\_level=unknown
+\end{minipage}
+\vspace{0.55\baselineskip}
+\refstepcounter{figure}\label{fig:gemma4-pack-example}
+{\centering\footnotesize
+{\bfseries Fig.~\thefigure.}~\normalfont
+Example retail pack (OFF contributor image, barcode 3276320001776) and structured caption from exploratory Gemma\,4 E4B-it runs (not used in the final deployment)\par}
+\end{minipage}
+\vspace{0.9\baselineskip}
 
-In those evaluations, more consistent descriptions of packaging elements such as trays, lids, and pouches were produced. Operation remained reliable in the local setup with GGUF and \texttt{mmproj} support.
+In practice, more than $40\%$ of held-out pack images returned largely uninformative completions---several schema entries stuck at \texttt{unknown}, inconsistent part lists, or hedged prose---so the example in Figure~\ref{fig:gemma4-pack-example} is representative of the information ceiling, not an isolated failure.
+
+In local GGUF runs with \texttt{mmproj} support, Gemma\,4 remained the most reliable of the candidates tested, yet Figure~\ref{fig:gemma4-pack-example} still shows poor mass-relevant specificity: \texttt{visible\_size\_or\_quantity\_text} and \texttt{fill\_level} remain \texttt{unknown}, likelihoods are only coarse \texttt{low}/\texttt{high} tags, and the \texttt{object} line mixes meta-commentary with content. Line wrapping and token spillover continue to require defensive parsing even after post-processing strips model-internal reasoning traces.
 
 A formatting trade-off was observed that is orthogonal to the choice of checkpoint. \textbf{Free-form, long outputs} tended to accumulate hedging, repetition, and occasional fabrications when rich narrative was requested about every visible part; downstream parsing then became noisy and unstable. Conversely, forcing a \textbf{very concise} schema saved tokens but often discarded the nuanced cues (film vs.\ rigid tray, secondary wrap, multilingual fine print) needed for gram-level plastic estimates rather than a coarse material tag. Intermediate templates helped but still reflected this tension.
 
@@ -342,6 +384,8 @@ Taken together, the introduction and conclusion bracket a problem posed in consu
 \section{Technical Reproducibility Details}
 This appendix summarizes implementation details that are useful for reproducing the prototype. The project is distributed with Docker configurations for the backend, frontend, and database. The default CPU path avoids loading the heaviest models and keeps the application usable on standard machines. The GPU path adds CUDA support and local model execution for OCR, LLM extraction, and embedding experiments.
 
+Development and integration testing were carried out on a workstation with \textbf{16\,GB system RAM} and \textbf{16\,GB VRAM} (NVIDIA GeForce RTX~5070~Ti; see also Section~\ref{sec:limitations}). The combined GPU-oriented Docker image footprint is approximately \textbf{15\,GB} on disk, dominated by model weights in rough round numbers: \textbf{LightOn OCR 2-1B} $\sim$2\,GB, \textbf{Ministral-3-8B} (Q4\_K\_M) $\sim$5\,GB, and \textbf{Qwen3-Embedding-4B} $\sim$7.6\,GB. Those components do not all fit in VRAM at once at full precision alongside runtime overhead; in particular, \textbf{Qwen3-Embedding-4B could not be held resident together with Ministral} on the 16\,GB GPU budget used here. The service therefore relies on \textbf{asynchronous load and unload} of large checkpoints between stages (embedding vs.\ instruction workloads), which trades extra wall-clock latency for staying within a single 16\,GB GPU. That orchestration is an implementation detail tied to this hardware envelope and could be relaxed---for example by staging models across multiple GPUs, using a larger single-GPU budget, or offloading one tower to CPU---without changing the analytical splits in Section~\ref{sec:results}.
+
 Table~\ref{tab:material-summary} lists the main technical components used in the implementation. The table is not part of the core argument of the article, but it records the material constraints behind the methodological choices.
 
 \begin{table}[!t]
@@ -352,18 +396,18 @@ Table~\ref{tab:material-summary} lists the main technical components used in the
 \hline
 Component & Role \\
 \hline
-Docker Compose & Reproducible deployment of the application stack \\
+Docker Compose & Reproducible deployment of the application stack ($\sim$15\,GB image with listed models) \\
 MongoDB & Local Open Food Facts product collection and indexes \\
-LightOn OCR 2-1B & GPU-oriented receipt OCR path \\
+LightOn OCR 2-1B & GPU-oriented receipt OCR path ($\sim$2\,GB weights) \\
 Tesseract & CPU fallback OCR engine \\
-Ministral-3-8B & Receipt-line normalization and abbreviation resolution \\
-Gemma 4 E4B-it & Local VLM descriptions of packaging structure \\
+Ministral-3-8B & Receipt-line normalization and abbreviation resolution ($\sim$5\,GB, Q4\_K\_M) \\
+Qwen3-Embedding-4B & Frozen text embeddings for plastic-weight regression ($\sim$7.6\,GB) \\
 XGBoost & Regression head for sparse and dense features \\
 \hline
 \end{tabular}
 \end{table}
 
-\noindent Table~\ref{tab:material-summary} lists only the major third-party artefacts; it should be read as a map to the repository rather than as an experimental result. Each row corresponds to one deployable service (database, OCR engine, instruction model, VLM, regressor) that can be swapped or disabled independently when reproducing the measurements in Section~\ref{sec:results}.
+\noindent Table~\ref{tab:material-summary} lists only the major third-party artefacts; it should be read as a map to the repository rather than as an experimental result. Each row corresponds to one deployable service (database, OCR engine, instruction model, embedding encoder, regressor) that can be swapped or disabled independently when reproducing the measurements in Section~\ref{sec:results}. Exploratory local VLMs (including Gemma\,4 E4B-it captioning discussed in Section~\ref{sec:results}) were evaluated for pack-photo descriptions but are \emph{not} listed as final stack components because the deployed plastic estimates do not depend on them.
 
 The local database is indexed on product keywords, brand names, and French product names. This matters because the fuzzy-matching stage does not compare each receipt line against the full product corpus. Instead, it first retrieves plausible candidates through indexed fields and only then applies similarity ranking. This design keeps latency manageable while preserving the possibility of human-readable match explanations.
 
