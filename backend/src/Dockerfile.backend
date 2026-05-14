@@ -32,15 +32,14 @@ RUN if [ "$GPU_BUILD" = "1" ]; then \
             pip install --no-cache-dir https://github.com/JamePeng/llama-cpp-python/releases/download/v0.3.35-cu128-Basic-linux-20260406/llama_cpp_python-0.3.35+cu128.basic-cp312-cp312-linux_x86_64.whl; \
         fi
 
-# Pre-download models to include them in the image
-# 1. OCR Model (LightOn)
+# Optional: bake weights into the image (INSTALL_MODELS=1). Default workflow uses host ./models → /models mount.
+# 1. LightOn OCR
 RUN if [ "$INSTALL_MODELS" = "1" ]; then \
             python -c "from huggingface_hub import snapshot_download; \
             snapshot_download(repo_id='lightonai/LightOnOCR-2-1B', local_dir='/models/LightOnOCR-2-1B', local_dir_use_symlinks=False);"; \
         fi
 
-# 2. LLM Model (Ministral)
-# Download specific GGUF file as requested using a python snippet to avoid PATH issues
+# 2. Ministral GGUF (llama.cpp)
 RUN if [ "$INSTALL_MODELS" = "1" ]; then \
             python -c "from huggingface_hub import hf_hub_download; \
             hf_hub_download(repo_id='unsloth/Ministral-3-8B-Instruct-2512-GGUF', \
@@ -49,17 +48,24 @@ RUN if [ "$INSTALL_MODELS" = "1" ]; then \
             local_dir_use_symlinks=False)"; \
         fi
 
+# 3. Qwen3-Embedding-4B full weights (~8 GiB; same as scripts/download_models.py ``qwen`` target).
+RUN if [ "$INSTALL_MODELS" = "1" ]; then \
+            python -c "from huggingface_hub import snapshot_download; \
+            snapshot_download(repo_id='Qwen/Qwen3-Embedding-4B', local_dir='/models/Qwen3-Embedding-4B');"; \
+        fi
+
 # Copy original application code
 COPY . .
 
 # Expose port 8000
 EXPOSE 8000
 
-# Environment variables
+# Defaults align with docker-compose: bind-mount ./models to /models (see repo models/README.md).
 ENV MONGO_URI="mongodb://mongo:27017/"
-ENV OCR_MODEL_PATH="lightonai/LightOnOCR-2-1B"
+ENV OCR_MODEL_PATH="/models/LightOnOCR-2-1B"
 ENV OCR_MODEL_ID="lightonai/LightOnOCR-2-1B"
 ENV LLM_MODEL_PATH="/models/Ministral/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf"
+ENV QWEN_EMBEDDING_MODEL_PATH="/models/Qwen3-Embedding-4B"
 
 # Run the application
 CMD ["uvicorn", "server:app", "--host", "0.0.0.0", "--port", "8000"]

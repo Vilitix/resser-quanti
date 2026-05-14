@@ -7,12 +7,16 @@ Changes vs. old file:
   - dictionnary_ticket CSV loaded once at module level (not per-request)
   - Error propagation guard applied after every fallible node
   - image_to_plastic_node left as a stub (feature not yet implemented)
+  - On CUDA, plastic weight uses Qwen3-Embedding-4B (full or GGUF path) + qwen_textonly_xgboost.joblib (see plastic_qwen_embed);
+    full GPU Docker path is validated manually. CPU uses Mongo + TF-IDF + sklearn joblibs.
 """
 
 import os
+import gc
 import time
 import json
 import re
+import torch
 from typing import TypedDict, List, Optional, Dict, Any
 from langgraph.graph import StateGraph, END
 
@@ -69,7 +73,18 @@ def ocr_node(state: GraphState) -> Dict[str, Any]:
     print("--- [NODE: OCR] ---", flush=True)
     t0 = time.time()
     try:
+        if torch.cuda.is_available():
+            try:
+                import plastic_qwen_embed
+
+                plastic_qwen_embed.release_embedding_backend()
+            except Exception:
+                pass
         ocr_text = ocr.get_ocr_text(state["path"])
+        try:
+            ocr.maybe_unload_ocr_after_receipt()
+        except Exception as e:
+            print(f"Warning: maybe_unload_ocr_after_receipt: {e}", flush=True)
         print(f"OCR text acquired (length: {len(ocr_text)}).\n{ocr_text}\n", flush=True)
         return {
             "ocr_text": ocr_text,
@@ -292,69 +307,96 @@ _classification_model_payload = None
 _regression_model_payload = None
 
 def barcode_to_plastic_node(state: GraphState) -> Dict[str, Any]:
-    """Predicts if item is plastic, then predicts plastic weight using trained models."""
+    """Predicts plastic weight: CUDA uses Qwen3-Embedding + XGB joblib; CPU keeps Mongo + sklearn path."""
     print("--- [NODE: BARCODE TO PLASTIC] ---", flush=True)
     t0 = time.time()
     items = state.get("items", [])
-    
-    global _classification_model_payload
-    global _regression_model_payload
+    chain = state.get("chain")
 
-    import glob
-    import joblib
-    import os
+    stats_extra: Dict[str, Any] = {}
 
-    if _classification_model_payload is None or _regression_model_payload is None:
-        PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
-        models_dir = os.path.join(PROJECT_ROOT, "experiments", "plastic_predictions", "saved_models")
-        
-        if _classification_model_payload is None:
-            files_clf = glob.glob(os.path.join(models_dir, "best_model_is_plastic_*.joblib"))
-            if files_clf:
-                latest_clf = max(files_clf, key=os.path.getctime)
-                print(f"Loading classification model: {os.path.basename(latest_clf)}", flush=True)
-                _classification_model_payload = joblib.load(latest_clf)
-            else:
-                print("No classification model found in saved_models directory.", flush=True)
+    if torch.cuda.is_available():
+        stats_extra["plastic_prediction_backend"] = "qwen_embedding_xgb"
+        pipelinellm.release_llm()
+        import plastic_qwen_embed
 
-        if _regression_model_payload is None:
-            files_reg = glob.glob(os.path.join(models_dir, "best_model_plastic_weight_g_*.joblib"))
-            if files_reg:
-                latest_reg = max(files_reg, key=os.path.getctime)
-                print(f"Loading regression model: {os.path.basename(latest_reg)}", flush=True)
-                _regression_model_payload = joblib.load(latest_reg)
-            else:
-                print("No regression model found in saved_models directory.", flush=True)
+        try:
+            plastic_qwen_embed.predict_plastic_weights_qwen(items, chain)
+        except Exception as e:
+            print(f"Qwen plastic prediction error: {e}", flush=True)
+        finally:
+            try:
+                plastic_qwen_embed.release_embedding_if_configured_after_plastic()
+            except Exception as e:
+                print(f"Warning: release_embedding_if_configured_after_plastic: {e}", flush=True)
+            try:
+                gc.collect()
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except Exception:
+                pass
+            pipelinellm.schedule_warm_llm()
+    else:
+        stats_extra["plastic_prediction_backend"] = "mongo_sklearn"
+        global _classification_model_payload
+        global _regression_model_payload
 
-    if _classification_model_payload or _regression_model_payload:
-        from predict_plastic import predict_is_plastic, predict_plastic_weight
-        for item in items:
-            if item.barcode:
-                is_plastic_pred = False
-                
-                # 1. Classification
-                if _classification_model_payload:
-                    try:
-                        is_plastic_pred = predict_is_plastic(_classification_model_payload, item.barcode)
-                    except Exception as e:
-                        print(f"Error predicting is_plastic for {item.barcode}: {e}", flush=True)
-                
-                # Fallback to DB if we don't have the classification model but have regression
-                if not _classification_model_payload and item.plastic_info:
-                    is_plastic_pred = item.plastic_info.get("has_plastic", False)
+        import glob
+        import joblib
 
-                # 2. Regression
-                if is_plastic_pred and _regression_model_payload:
-                    try:
-                        weight = predict_plastic_weight(_regression_model_payload, item.barcode)
-                        if weight is not None and weight > 0:
-                            item.estimated_plastic_weight = weight
-                    except Exception as e:
-                        print(f"Error predicting plastic weight for {item.barcode}: {e}", flush=True)
+        if _classification_model_payload is None or _regression_model_payload is None:
+            PROJECT_ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+            models_dir = os.path.join(PROJECT_ROOT, "experiments", "plastic_predictions", "saved_models")
+
+            if _classification_model_payload is None:
+                files_clf = glob.glob(os.path.join(models_dir, "best_model_is_plastic_*.joblib"))
+                if files_clf:
+                    latest_clf = max(files_clf, key=os.path.getctime)
+                    print(f"Loading classification model: {os.path.basename(latest_clf)}", flush=True)
+                    _classification_model_payload = joblib.load(latest_clf)
+                else:
+                    print("No classification model found in saved_models directory.", flush=True)
+
+            if _regression_model_payload is None:
+                files_reg = glob.glob(os.path.join(models_dir, "best_model_plastic_weight_g_*.joblib"))
+                if files_reg:
+                    latest_reg = max(files_reg, key=os.path.getctime)
+                    print(f"Loading regression model: {os.path.basename(latest_reg)}", flush=True)
+                    _regression_model_payload = joblib.load(latest_reg)
+                else:
+                    print("No regression model found in saved_models directory.", flush=True)
+
+        if _classification_model_payload or _regression_model_payload:
+            from predict_plastic import predict_is_plastic, predict_plastic_weight
+
+            for item in items:
+                if item.barcode:
+                    is_plastic_pred = False
+
+                    if _classification_model_payload:
+                        try:
+                            is_plastic_pred = predict_is_plastic(_classification_model_payload, item.barcode)
+                        except Exception as e:
+                            print(f"Error predicting is_plastic for {item.barcode}: {e}", flush=True)
+
+                    if not _classification_model_payload and item.plastic_info:
+                        is_plastic_pred = item.plastic_info.get("has_plastic", False)
+
+                    if is_plastic_pred and _regression_model_payload:
+                        try:
+                            weight = predict_plastic_weight(_regression_model_payload, item.barcode)
+                            if weight is not None and weight > 0:
+                                item.estimated_plastic_weight = weight
+                        except Exception as e:
+                            print(f"Error predicting plastic weight for {item.barcode}: {e}", flush=True)
 
     return {
         "items": items,
-        "stats": {**state.get("stats", {}), "barcode_to_plastic_duration": round(time.time() - t0, 2)},
+        "stats": {
+            **state.get("stats", {}),
+            **stats_extra,
+            "barcode_to_plastic_duration": round(time.time() - t0, 2),
+        },
     }
 
 

@@ -165,6 +165,7 @@ async def upload_file(file: UploadFile = File(...)):
                 "brand_detection":  "5/7 Détection des marques...",
                 "fuzzy_enrich":     "6/7 Recherche floue des produits...",
                 "get_plastic_info": "7/7 Récupération des infos plastiques...",
+                "barcode_to_plastic": "7/7 Estimation du poids plastique...",
                 "image_to_plastic": "7/7 Analyse visuelle du plastique (CV)...",
             }
 

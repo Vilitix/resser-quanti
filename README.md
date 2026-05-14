@@ -2,38 +2,55 @@
 
 RESSER Quanti is a tool for extracting and analyzing food receipt data using OCR and fuzzy matching against the Open Food Facts database.
 
-## Installation & Usage (Docker) - Recommended (12.5 GB)
+## Installation & Usage (Docker) — Recommended
 
-The easiest way to run the project is using Docker. It handles all dependencies, including the database, backend, and frontend.
+The easiest way to run the project is Docker (database, backend, frontend). **GPU inference** uses local weights under `./models` mounted at `/models` in the backend (LightOn OCR, Ministral GGUF, and **full** Qwen3-Embedding-4B text weights, ~8 GiB for Qwen alone—see [models/README.md](models/README.md)).
 
 ### Prerequisites
-- Docker & Docker Compose
-- **Optional (for GPU support):** NVIDIA Container Toolkit
+- Docker & Docker Compose (Compose V2: `docker compose` or legacy `docker-compose`)
+- **GPU stack:** NVIDIA Container Toolkit
+- Enough **disk space** for `./models` (order of **tens of GiB** with the full Qwen 4B embedding checkpoint; see [models/README.md](models/README.md))
 
-### 1. Run on CPU (Default)
-If you don't have an NVIDIA GPU or haven't configured the container toolkit, use the default CPU mode. This build is lighter because it skips the CUDA runtime, GPU llama.cpp wheel, and bundled model downloads.
+### 1. Download model weights (host)
 
-```bash
-docker-compose up -d --build
-```
-
-### 2. Run on GPU (Fast)
-To enable GPU acceleration, use the GPU override file. This variant adds the CUDA 12.8 wheel stack, the matching `llama-cpp-python` build, and the pre-downloaded models.
-*Requires NVIDIA Container Toolkit installed on host.*
+From the **repository root**:
 
 ```bash
-docker-compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+pip install "huggingface_hub>=0.20"
+python scripts/download_models.py
 ```
 
-### 3. Access the Application
+Optional: `python scripts/download_models.py --only lighton ministral`, or `--root /other/path` (then change the volume in `docker-compose.yml` to match).
+
+To **bake** weights into the image instead of a bind mount, set `INSTALL_MODELS: "1"` under `backend.build.args` in `docker-compose.gpu.yml` and rebuild (very large image).
+
+### 2. Run on CPU (default)
+
+Without a GPU, the backend uses **Tesseract** and skips GPU-only stacks; `./models` may be empty.
+
+```bash
+docker compose up -d --build
+```
+
+### 3. Run on GPU
+
+Adds the CUDA 12.8 PyTorch stack, CUDA `llama-cpp-python`, and uses `/models` inside the container (from `./models` on the host).
+
+```bash
+docker compose -f docker-compose.yml -f docker-compose.gpu.yml up -d --build
+```
+
+*Requires NVIDIA Container Toolkit and a populated `./models` directory (unless models are baked in at build with `INSTALL_MODELS=1`).*
+
+### 4. Access the application
 *   **Web Interface**: [http://localhost:5173](http://localhost:5173)
 *   **API Backend**: [http://localhost:8000](http://localhost:8000)
     *   Swagger Docs: [http://localhost:8000/docs](http://localhost:8000/docs)
-*   **MongoDB**: `localhost:27017`
+*   **MongoDB**: host port **27018** → container `27017` (see `docker-compose.yml`)
 
-### 4. Stop the Application
+### 5. Stop the application
 ```bash
-docker-compose down
+docker compose down
 ```
 
 ---
@@ -96,15 +113,23 @@ mongodump --db brands_db --gzip --archive=brands_db.gz
 ```
 *(Replace `brands_db` with `off` if dumping the main product database).*
 
-### 3. Download the Model
-Download the `LightOnOCR-2-1B` model from Hugging Face. You can use the `huggingface-cli`:
+### 3. Model weights (manual / non-Docker)
+
+Use the same layout as Docker (`./models/...`) so paths match the defaults in `docker-compose.yml`:
 
 ```bash
-pip install "huggingface_hub[cli]"
-huggingface-cli download lightonai/LightOnOCR-2-1B --local-dir /path/to/models/LightOnOCR-2-1B
+pip install "huggingface_hub>=0.20"
+python scripts/download_models.py
 ```
 
-*Note: Update the `OCR_MODEL_PATH` env var or `ocr.py` to point to your local model directory.*
+Then point the backend at the snapshot and GGUF files with environment variables (see [models/README.md](models/README.md)):
+
+```bash
+export OCR_MODEL_PATH="$PWD/models/LightOnOCR-2-1B"
+export OCR_MODEL_ID="lightonai/LightOnOCR-2-1B"
+export LLM_MODEL_PATH="$PWD/models/Ministral/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf"
+export QWEN_EMBEDDING_MODEL_PATH="$PWD/models/Qwen3-Embedding-4B"
+```
 
 ### 4. Start the Backend API
 The backend is powered by FastAPI and handles file uploads and OCR processing.

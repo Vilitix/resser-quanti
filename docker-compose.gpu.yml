@@ -1,10 +1,21 @@
 services:
   backend:
     build:
+      context: ./backend/src
+      dockerfile: Dockerfile.backend
       args:
         GPU_BUILD: "1"
-        INSTALL_MODELS: "1"
+        # Set to "1" only if you want weights baked into the image (large). Prefer host ./models + mount.
+        INSTALL_MODELS: "0"
     gpus: all
     environment:
       - NVIDIA_VISIBLE_DEVICES=all
       - NVIDIA_DRIVER_CAPABILITIES=compute,utility
+      # Qwen embedding: path set in docker-compose.yml (/models mount); full weights: Qwen/Qwen3-Embedding-4B
+      # Free ~2–4 GiB after OCR so Qwen is not CPU-offloaded by device_map=auto; next receipt reloads LightOn once.
+      - OCR_UNLOAD_GPU_AFTER_OCR=1
+      # Prefer whole 4B on GPU 0 after OCR+LLM release (OOM if VRAM still too tight).
+      - QWEN_EMBEDDING_DEVICE_MAP=cuda
+      - QWEN_TEXTONLY_XGBOOST_PATH=/experiments/Modelestimateplastics/saved_models/qwen_textonly_xgboost.joblib
+      # Optional: persist HF cache across container recreations
+      # - HF_HOME=/hf_cache

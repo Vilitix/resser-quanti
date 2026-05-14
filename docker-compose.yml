@@ -11,12 +11,14 @@ services:
       - ./backend/tests:/app/tests
       - ./backend/data:/data
       - ./experiments:/experiments
-      # Model is now built into the image
-      # - /home/arthur/models/LightOnOCR-2-1B:${OCR_MODEL_PATH:-/models/LightOnOCR-2-1B}
+      # Host weights → /models (see models/README.md and scripts/download_models.py)
+      - ./models:/models
     environment:
       - MONGO_URI=mongodb://resser_mongo:27017/
-      # Default Path is now /app/models/LightOnOCR-2-1B set in Dockerfile
-      # - OCR_MODEL_PATH=${OCR_MODEL_PATH:-/models/LightOnOCR-2-1B}
+      - OCR_MODEL_PATH=/models/LightOnOCR-2-1B
+      - OCR_MODEL_ID=lightonai/LightOnOCR-2-1B
+      - LLM_MODEL_PATH=/models/Ministral/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf
+      - QWEN_EMBEDDING_MODEL_PATH=/models/Qwen3-Embedding-4B
     depends_on:
       - mongo
     command: uvicorn server:app --host 0.0.0.0 --port 8000 --reload

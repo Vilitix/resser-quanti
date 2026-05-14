@@ -51,10 +51,16 @@ def _resolve_ocr_source() -> str:
                 with open(config_path, "r", encoding="utf-8") as f:
                     config = json.load(f)
                 model_type = str(config.get("model_type", "")).strip().lower()
-                if model_type and model_type != "lighton_ocr":
+                architectures = config.get("architectures") or []
+                arch_blob = "".join(str(a).lower() for a in architectures).replace("_", "")
+                # Upstream lightonai/LightOnOCR-2-1B ships model_type "mistral3" with
+                # architectures ["LightOnOCRForConditionalGeneration"] — trust architectures.
+                looks_like_lighton = "lightonocr" in arch_blob or model_type == "lighton_ocr"
+                if not looks_like_lighton and model_type and model_type != "lighton_ocr":
                     print(
-                        f"Warning: Local OCR model at {model_path} has model_type='{model_type}' "
-                        f"(expected 'lighton_ocr'). Falling back to Hugging Face repo '{model_id}'.",
+                        f"Warning: Local OCR model at {model_path} does not look like LightOn OCR "
+                        f"(model_type={model_type!r}, architectures={architectures!r}). "
+                        f"Falling back to Hugging Face repo '{model_id}'.",
                         flush=True,
                     )
                     return model_id

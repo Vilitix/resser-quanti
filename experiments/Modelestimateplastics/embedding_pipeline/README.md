@@ -1,5 +1,7 @@
 # Plastic Weight Embedding Pipeline
 
+Offline ``embed_qwen3_text.py`` preset ``4b`` uses the **full** ``Qwen3-Embedding-4B`` weights (bf16): it prefers your HF hub cache ``hub/models--Qwen--Qwen3-Embedding-4B``, then ``QWEN_EMBEDDING_MODEL_PATH``, then ``Qwen/Qwen3-Embedding-4B``. The repo script ``scripts/download_models.py`` installs the same full checkpoint under ``models/Qwen3-Embedding-4B``. For a **GGUF-only** folder, set ``QWEN_EMBEDDING_MODEL_PATH`` or ``--model-path`` to that directory (see ``backend/src/docker_scripts/download_qwen_embedding_gguf.py``).
+
 This folder separates feature generation from model training.
 
 ## Embedding Files
@@ -23,12 +25,36 @@ All scripts use:
 conda activate gemma4
 
 python experiments/Modelestimateplastics/embedding_pipeline/embed_qwen3_text.py
+# 8B compressed (FP8 / NVFP4): with default --run-on auto, GPUs under ~22 GiB use CPU (avoids decompress OOM).
+python experiments/Modelestimateplastics/embedding_pipeline/embed_qwen3_text.py --preset 8b-fp8 --force
+# Force CUDA anyway (likely OOM on 16 GB):
+python experiments/Modelestimateplastics/embedding_pipeline/embed_qwen3_text.py --preset 8b-fp8 --run-on cuda --force
+# NVFP4 on CPU if you have enough system RAM:
+python experiments/Modelestimateplastics/embedding_pipeline/embed_qwen3_text.py --preset 8b-nvfp4 --run-on cpu --force
 python experiments/Modelestimateplastics/embedding_pipeline/embed_siglip_images.py
 python experiments/Modelestimateplastics/embedding_pipeline/embed_dinov2_images.py
 python experiments/Modelestimateplastics/embedding_pipeline/embed_qwen_vl_images.py
 ```
 
 `embed_qwen_vl_images.py` is image-only by default. Add `--include-text` only if you want Qwen-VL text+image embeddings.
+
+### CUDA out-of-memory (`embed_qwen3_text.py`)
+
+**8B compressed (`8b-fp8`, `8b-nvfp4`):** the first CUDA forward decompresses quantized weights on GPU and
+typically needs **well over 16 GiB VRAM**. With default `--run-on auto`, the script **selects CPU** when
+total GPU memory is below `QWEN_EMBED_AUTO_CPU_VRAM_THRESHOLD_GB` (default 22). Lowering `--n-ctx` or
+`--max-memory-gpu` does **not** fix that decompress spike on CUDA.
+
+**4B bf16:** normal activation OOM — use a clean GPU process, then `PYTORCH_CUDA_ALLOC_CONF`, lower
+`--n-ctx`, `--max-memory-gpu`, `--use-sdpa`, `--empty-cuda-cache-before-load`.
+
+Example (4B):
+
+```bash
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+python experiments/Modelestimateplastics/embedding_pipeline/embed_qwen3_text.py \
+  --preset 4b --n-ctx 4096 --max-memory-gpu 10GiB --use-sdpa --empty-cuda-cache-before-load --force
+```
 
 ## Merge Embeddings
 

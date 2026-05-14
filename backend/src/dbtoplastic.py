@@ -40,7 +40,16 @@ def get_plastic_info(product_code: str) -> dict:
     if not product:
         return {"error": "Product not found"}
 
-
+    def _categories_text(p: dict) -> str:
+        raw = p.get("categories")
+        if isinstance(raw, str) and raw.strip():
+            return raw.strip()
+        if isinstance(raw, list) and raw:
+            return ", ".join(str(x) for x in raw if x)
+        tags = p.get("categories_tags")
+        if isinstance(tags, list) and tags:
+            return ", ".join(str(x).replace("en:", "").replace("fr:", "") for x in tags if x)
+        return ""
 
     # Define common plastic indicators in material tags
     plastic_indicators = [
@@ -135,7 +144,8 @@ def get_plastic_info(product_code: str) -> dict:
         "has_plastic": len(plastic_details) > 0,
         "plastic_count": total_plastic_units,
         "total_plastic_weight": total_plastic_weight,
-        "details": plastic_details
+        "details": plastic_details,
+        "categories": _categories_text(product),
     }
 
 

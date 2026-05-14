@@ -10,43 +10,118 @@ import sys
 import re
 import json
 import os
+import gc
 import time
+import threading
 from typing import List, Optional, Dict, Any
 from abbreviations import ABBREVIATIONS
 from receipt_item import ReceiptItem  # noqa: F401 – re-exported for back-compat
 
 
 # --- Configuration Parameters (Override via ENV for Docker) ---
-MODEL_PATH = os.getenv("LLM_MODEL_PATH", "/home/arthur/models/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf")
+MODEL_PATH = os.getenv(
+    "LLM_MODEL_PATH",
+    "/models/Ministral/Ministral-3-8B-Instruct-2512-Q4_K_M.gguf",
+)
 CONTEXT_WINDOW = int(os.getenv("LLM_CONTEXT_WINDOW", "10000"))
 TEMPERATURE = float(os.getenv("LLM_TEMPERATURE", "0.9"))
 N_GPU_LAYERS = int(os.getenv("LLM_N_GPU_LAYERS", "-1"))  # -1 to offload all layers to GPU
+# After Qwen/plastic, reloading the LLM in a background thread can race llama.cpp with VRAM
+# fragmentation and cause "Failed to create context" / double-free. Off by default.
+LLM_BACKGROUND_WARM = os.getenv("LLM_BACKGROUND_WARM", "0").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
+LLM_WARM_DELAY_SEC = float(os.getenv("LLM_WARM_DELAY_SEC", "3"))
 # --------------------------------
 
 
 # Singleton for LLM to avoid reloading in the server
 _llm_instance = None
+_llm_lock = threading.Lock()
+
 
 def get_llm():
     global _llm_instance
     if Llama is None:
-        raise RuntimeError("Llama library is not available. Ensure llama-cpp-python is correctly installed and CUDA libraries are present if using a GPU build.")
-        
-    if _llm_instance is None:
-        print(f"Loading LLM model from {MODEL_PATH}...")
+        raise RuntimeError(
+            "Llama library is not available. Ensure llama-cpp-python is correctly installed "
+            "and CUDA libraries are present if using a GPU build."
+        )
+    with _llm_lock:
+        if _llm_instance is None:
+            print(f"Loading LLM model from {MODEL_PATH}...", flush=True)
+            try:
+                _llm_instance = Llama(
+                    model_path=MODEL_PATH,
+                    n_ctx=CONTEXT_WINDOW,
+                    n_gpu_layers=N_GPU_LAYERS,
+                    verbose=False,
+                    flash_attn=True,
+                    flash_attn_type=1,
+                )
+            except Exception as e:
+                print(f"Error loading LLM model: {e}", flush=True)
+                raise e
+        return _llm_instance
+
+
+def release_llm() -> None:
+    """Drop the llama.cpp model so GPU memory can be reused (e.g. before Qwen embedding).
+
+    ``close()`` runs while holding the same lock as ``get_llm()`` so no new ``Llama`` is
+    constructed during native teardown (avoids crashes / double-free with llama-cpp-python).
+    Do not ``del`` the instance after ``close()`` — that can double-free in some builds.
+    """
+    global _llm_instance
+    if Llama is None:
+        return
+    with _llm_lock:
+        inst = _llm_instance
+        _llm_instance = None
+        if inst is None:
+            return
+        closer = getattr(inst, "close", None)
+        if callable(closer):
+            try:
+                closer()
+            except Exception as e:
+                print(f"Warning: LLM close() failed: {e}", flush=True)
+    print("LLM released from memory.", flush=True)
+
+
+def schedule_warm_llm() -> None:
+    """Optionally reload the LLM in a background thread (``LLM_BACKGROUND_WARM=1``).
+
+    Default is off: the next receipt loads the LLM synchronously in ``get_llm()``, which is
+    safer after heavy GPU use (Qwen) when VRAM is fragmented. Enable warm only if stable.
+    """
+
+    if not LLM_BACKGROUND_WARM:
+        return
+
+    def _warm() -> None:
+        if Llama is None:
+            return
         try:
-            _llm_instance = Llama(
-                model_path=MODEL_PATH,
-                n_ctx=CONTEXT_WINDOW,
-                n_gpu_layers=N_GPU_LAYERS,
-                verbose=False,
-                flash_attn=True, # kwarg if supported
-                flash_attn_type=1 # 1 = LLAMA_FLASH_ATTN_TYPE_ENABLED
-            )
+            if LLM_WARM_DELAY_SEC > 0:
+                time.sleep(LLM_WARM_DELAY_SEC)
+            try:
+                gc.collect()
+                import torch
+
+                if torch.cuda.is_available():
+                    torch.cuda.empty_cache()
+            except Exception:
+                pass
+            get_llm()
+            print("LLM warm-up finished (background).", flush=True)
         except Exception as e:
-            print(f"Error loading LLM model: {e}")
-            raise e
-    return _llm_instance
+            print(f"Warning: LLM background warm-up failed: {e}", flush=True)
+
+    t = threading.Thread(target=_warm, name="llm-warm", daemon=True)
+    t.start()
 
 
 

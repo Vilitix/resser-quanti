@@ -202,7 +202,7 @@ def _load_embedding_backend(model_path: str, n_ctx: int, n_batch: int, n_gpu_lay
 
     device = "cuda" if torch.cuda.is_available() else "cpu"
     model_kwargs: dict[str, Any] = {
-        "torch_dtype": torch.float16 if device == "cuda" else torch.float32,
+        "dtype": torch.float16 if device == "cuda" else torch.float32,
         "low_cpu_mem_usage": True,
         "trust_remote_code": True,
     }

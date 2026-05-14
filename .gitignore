@@ -17,3 +17,9 @@ cleandataset/data/final_dataset
 *.cls
 /paper/*svg-tex*
 /paper/svg-inkscape/
+
+# Local ML weights (see models/README.md)
+models/LightOnOCR-2-1B/
+models/Ministral/
+models/Qwen3-Embedding-4B/
+models/Qwen3-Embedding-4B-GGUF/
