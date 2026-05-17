@@ -58,17 +58,17 @@ criteria on architecture
 figure 1 step 
 workflow 
 
-don t talk about resser quanti everywhere in the article 
+[Done] don t talk about resser quanti everywhere in the article 
 only methodology and conclusions 
 
 
-not in title 
+[Done] not in title 
 
 detail data we used 
 
 appendix put in  methodology so don t have to repeat 
 
-in table 2 we ... rather than talk and 
+[Done] in table 2 we ... rather than talk and 
 
 explain the table just after it 
 
@@ -77,10 +77,10 @@ explain the table just after it
 discussion critics the results 
 more specialized models p
 in discussion add more details 
-attention consistence abreviatin e t entre parenthese () 
+[Done] attention consistence abreviatin e t entre parenthese () 
 
 
-rather than asking and answering questions myself i should propose result in a passive voice  
+[Done] rather than asking and answering questions myself i should propose result in a passive voice  
 
 conclusion presenting resser quanti rather than putting it plainly 
 
