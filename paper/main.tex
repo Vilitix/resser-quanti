@@ -85,7 +85,7 @@ Public concern about single-use plastics and packaging waste has motivated a ran
 
 A natural source for that bridge is the product record associated with each item. Barcode-centric workflows are accurate when every article is scanned individually, yet that behaviour is unrealistic for typical grocery baskets and informal shopping. A full trolley would require dozens of deliberate scans; many fresh items are sold without a stable barcode on the ticket line. Grocery receipts remain attractive because a single image can cover an entire trip, but they introduce another difficulty: lines are shortened with retailer-specific abbreviations, loyalty codes, and layout conventions that are not standardized across chains. Any automated system must interpret those tokens and reconcile them with structured product knowledge.
 
-This motivates the central research question addressed in this paper: determining the most performant approach to estimate plastic packaging from receipt text. The Open Food Facts (OFF) project~\cite{openfoodfacts} is used as that anchor: a community-maintained, global product graph with ingredients, categories, and increasingly packaging-related fields and contributor photos. Consumer-facing applications such as Yuka rely on OFF for nutrition and composition transparency; the same corpus can in principle supply weak labels for packaging mass or material, provided receipt lines can be linked to the right rows. This paper presents an end-to-end study designed to address this challenge. The narrative moves from prior work ordered like the data path from a phone photo to a gram estimate (Section~II), through the receipt-to-database pipeline and modelling choices (Section~III), to comparative evidence on classification, regression, embeddings, and vision (Section~IV). Limitations are discussed in Section~V; Section~VI closes by returning to the research question in light of those results. Implementation-oriented detail is deferred to the appendices so that the introduction and conclusion remain the primary non-technical thread through the manuscript.
+This motivates the central research question addressed in this paper: determining the most performant approach to estimate plastic packaging from receipt text. The Open Food Facts (OFF) project~\cite{openfoodfacts} is used as that anchor: a community-maintained, global product graph with ingredients, categories, and increasingly packaging-related fields and contributor photos. Consumer-facing applications such as Yuka rely on OFF for nutrition and composition transparency; the same corpus can in principle supply weak labels for packaging mass or material, provided receipt lines can be linked to the right rows. This paper presents an end-to-end study designed to address this challenge. The narrative moves from prior work ordered like the data path from a phone photo to a gram estimate (Section~II), through the receipt-to-database pipeline and modelling choices (Section~III), to comparative evidence on classification, regression, embeddings, and vision (Section~IV). Limitations are discussed in Section~V; Section~VI closes by returning to the research question in light of those results.
 
 \section{Related Work}
 \label{sec:related-work}
@@ -165,6 +165,8 @@ This reduces the number of generated tokens and leads to faster inference.
 \subsubsection{Adaptive Hardware Strategy}
 The system adjusts its behavior depending on available hardware. When GPU acceleration is available, it uses more advanced OCR and LLM models. On CPU-only systems, it falls back to lighter alternatives such as Tesseract OCR and rule-based extraction. This allows the system to remain functional across different environments.
 
+The prototype is packaged with Docker Compose for the backend, frontend, and local database. The default backend image does \emph{not} bake in model weights: checkpoints are downloaded on the host and bind-mounted at \texttt{/models} (LightOn OCR 2-1B $\sim$2\,GB, Ministral-3-8B Q4\_K\_M $\sim$5\,GB, Qwen3-Embedding-4B $\sim$8\,GB). The CPU-only build omits the CUDA~12.8 PyTorch stack and the CUDA-enabled \texttt{llama-cpp-python} wheel, so the container image stays comparatively small. The optional GPU profile adds those runtimes and inflates the image to on the order of 15\,GB on disk even with \texttt{INSTALL\_MODELS=0}. On a 16\,GB VRAM budget, Qwen3-Embedding-4B and Ministral cannot remain resident simultaneously; the service therefore loads and unloads checkpoints between OCR/LLM and embedding stages, trading wall-clock latency for fitting within a single consumer GPU.
+
 \subsection{Model Design and Implementation}
 
 \subsubsection{OCR and Text Cleaning}
@@ -207,7 +209,7 @@ Training labels for the models below are mined at scale from OFF metadata. In th
 
 For multimodal work, contributor pictures were downloaded from OFF's public Amazon \texttt{S3} mirror. Even starting from the thousands of weight-annotated rows, a successful image fetch was obtained for only \textbf{4,858} products---so any vision model sees a \emph{truncated} subset of what the text tables suggest. Usable supervision was limited by missing or stale objects in the bucket and by \textbf{approximate} ground truth. Packaging-weight fields combine crowd estimates, partial pack decompositions, and formatting noise, so relatively few records behave like exact laboratory weighings. During the first wide S3 scraping pass (on the order of \textbf{4,000} targeted barcode pulls checked against the exported JSON), mismatches between metadata, imagery, and plausible physical weights were common, which injects heavy label noise rather than a uniformly precise regression signal.
 
-Independently of that large pool, a \textbf{clean subset of 120 products} was constructed manually. For each item, the recorded plastic-related fields (presence and mass where available) were checked for \textbf{coherence with the packaging actually visible on the image}; entries that could not be reconciled were dropped or corrected. This 120-item collection is reserved as a \textbf{held-out test set} whenever labels are needed that align tightly with visual evidence, rather than being used to fit the models.
+Independently of that large pool, a \textbf{clean subset of 120 products} was constructed manually. For each item, the recorded plastic-related fields (presence and mass where available) were checked for \textbf{coherence with the packaging actually visible on the image}; entries that could not be reconciled were dropped or corrected. This 120-item collection is reserved as a \textbf{held-out test set} whenever labels are needed that align tightly with visual evidence, rather than being used to fit the models. It is useful for comparing models under stricter label agreement, but it is a narrower benchmark than the full OFF product distribution; deployment quality still depends on broader catalogue coverage and noisier in-the-wild labels.
 
 \subsubsection{Classification Task}
 The first supervised task is binary plastic presence on OFF-linked rows. Starting from the plastic-tagged pool described in Section~\ref{sec:plastic-data}, the majority class is down-sampled so that the training file contains roughly $7{,}000$ items. Every model in Table~\ref{tab:classif} is evaluated with stratified $5$-fold cross-validation (CV) so that each fold keeps the same plastic/non-plastic mix.
@@ -227,9 +229,6 @@ Gradient Boosting & 0.728 $\pm$ 0.022\\
 Linear SVC & 0.735 $\pm$ 0.032 \\
 \hline
 \end{tabular}
-\par\nobreak
-\kern1.5\baselineskip
-\noindent
 \end{table}
 
 As reported in Table~\ref{tab:classif}, the \emph{weighted} F1 score (between $0$ and $1$, higher is better) is utilized to evaluate the models, with weights proportional to class support to account for class imbalance. The \emph{dummy} baseline, which predicts the most frequent label, yields an F1 score of approximately 0.33, demonstrating the lack of signal in majority voting under imbalance. Logistic regression achieves the highest performance ($0.769 \pm 0.015$), demonstrating a harmonic balance between precision and recall once class sizes are taken into account. Random forests and gradient boosting exhibit slightly lower scores, suggesting that the discriminative structure of the current feature space is largely linear.
@@ -256,9 +255,6 @@ Old TF-IDF (uni.) & 7.445 $\pm$ 0.342 & 7.377 & 0.5934 \\
 \textbf{New TF-IDF (Bigrams)} & \textbf{7.355 $\pm$ 0.291} & \textbf{7.319} & \textbf{0.5998} \\
 \hline
 \end{tabular}
-\par\nobreak
-\kern1.5\baselineskip
-\noindent
 \end{table}
 Table~\ref{tab:regression-performance} details the performance of the regression models predicting continuous declared plastic mass in grams using a dataset of $\sim$5{,}650 products after outlier removal (see Section~\ref{sec:plastic-data}). The Root Mean Squared Error (RMSE) and $R^2$ values are reported to quantify the magnitude of prediction errors and the fraction of explained variance, respectively. Specifically, the first RMSE column aggregates five inner cross-validation folds on the training pool (reported as mean $\pm$ standard deviation), while the Test RMSE column represents a single evaluation on the held-out split used for the bigram sweep. 
 
@@ -267,26 +263,17 @@ The dummy row serves as a baseline by consistently predicting the global dataset
 \subsection{Vision-Based Enrichment}
 The OFF database alone is not always sufficient to estimate plastic mass accurately, so visual features are incorporated using a vision-language model (VLM). Product images come from the OFF S3 mirror discussed in Section~\ref{sec:plastic-data} (4,858 products with retrieved photos out of the larger weight-labelled pool); whenever visually faithful supervision is required, the hand-verified 120-item test split from the same section is used. Several local models were evaluated, including \texttt{qwen2p5\_vl\_7b}, \texttt{qwen3p5\_9b}, and \texttt{gemma4\_e4b\_it}. Prompt wording and the set of requested fields were iterated many times (shorter vs.\ richer templates, optional free-text slots, stricter enums). Among those GPT-Generated Unified Format (GGUF) runs, \textbf{Gemma\,4 E4B-it} yielded the \emph{least brittle} structured captions for parsing experiments, but it is \textbf{not} part of the final deployed stack: the reported plastic-weight improvements come from \textbf{Qwen3-Embedding-4B} (Section~\ref{sec:embedding-regression}), not from shipping Gemma\,4 for pack captions.
 
-\noindent\begin{minipage}[t]{\columnwidth}
+\begin{figure}[!t]
 \centering
-\includegraphics[width=\columnwidth]{3276320001776.jpg}
-\vspace{0.4\baselineskip}
-\begin{minipage}{\columnwidth}
-\footnotesize\ttfamily\raggedright\setlength{\emergencystretch}{2.5em}
-object: The image shows a rectangular box/carton containing cookies. I will use a short visible description.\\
-package\_parts: box,carton\\
-visible\_material\_hints: cardboard\\
-visible\_size\_or\_quantity\_text: unknown\\
-plastic\_likelihood\_by\_part: box=low,carton=low\\
-notes\_for\_weight\_estimation: category=snack;fill\_level=unknown
-\end{minipage}
-\vspace{0.55\baselineskip}
-\refstepcounter{figure}\label{fig:gemma4-pack-example}
-{\centering\footnotesize
-{\bfseries Fig.~\thefigure.}~\normalfont
-Example retail pack (OFF contributor image, barcode 3276320001776) and structured caption from exploratory Gemma\,4 E4B-it runs (not used in the final deployment)\par}
-\end{minipage}
-\vspace{0.9\baselineskip}
+\includegraphics[width=\linewidth,height=0.24\textheight,keepaspectratio]{3276320001776.jpg}
+\par\smallskip
+{\scriptsize\ttfamily\raggedright\setlength{\emergencystretch}{2.5em}
+object: box/carton of cookies.\\
+package\_parts: box,carton \quad visible\_material\_hints: cardboard\\
+plastic\_likelihood\_by\_part: box=low,carton=low \quad fill\_level: unknown\par}
+\caption{OFF pack photo (barcode 3276320001776) and Gemma\,4 E4B-it caption (exploratory; not deployed).}
+\label{fig:gemma4-pack-example}
+\end{figure}
 
 In practice, more than $40\%$ of held-out pack images returned largely uninformative completions---several schema entries stuck at \texttt{unknown}, inconsistent part lists, or hedged prose---so the example in Figure~\ref{fig:gemma4-pack-example} is representative of the information ceiling, not an isolated failure.
 
@@ -302,52 +289,72 @@ On a handful of representative items, \textbf{Gemini 3.1 Pro} was additionally q
 \label{sec:embedding-regression}
 The preceding regression results rely on interpretable sparse text features (TF--IDF) and achieve test RMSE on the order of 7\,g using the stratified splits reported in Section~\ref{sec:plastic-prediction} (Table~\ref{tab:regression-performance}). While natural language modelling is expressive, piping one model's \emph{generation} straight into gram targets is brittle: stochastic phrasing introduces measurement noise unless heavy post-processing is applied, and regressing on unstructured strings is awkward. Parallel work explored a quieter route---\textbf{avoid natural-language $\rightarrow$ natural-language supervision for the mass itself}---and instead treat rich metadata as a document, map it once through a frozen \textbf{text embedding} (plus optional frozen \textbf{image embedding}), and fit a classical regressor on the resulting dense vectors.
 
-\subsection{Selecting text encoders with MTEB}
-Instruction-tuned text encoders dominate modern retrieval benchmarks. Community leaderboards centred on the \textbf{MTEB}~\cite{muennighoff2022mteb}, together with multilingual French coverage and open-weights practicality, were used to shortlist dense encoders rather than iterating blindly on cosine nearest-neighbours. Within the family adopted for the plastic-weight export (Qwen3-Embedding), increasing model scale from approximately \textbf{2B} to \textbf{4B} parameters improved clean-holdout RMSE by roughly \textbf{0.6\,g} in the reported runs (approximately 3.6\,g$\rightarrow$3.0\,g), signalling that retrieval-oriented geometry carries more graded material signal than purely lexical overlap. Each product paragraph is prefixed with an instruction such as ``Estimate plastic packaging weight from product metadata'' so embeddings align with the downstream regression task.
+\subsubsection{Selecting text encoders with MTEB}
+Instruction-tuned text encoders dominate modern retrieval benchmarks. Community leaderboards centred on the \textbf{MTEB}~\cite{muennighoff2022mteb}, together with multilingual French coverage and open-weights practicality, were used to shortlist dense encoders rather than iterating blindly on cosine nearest-neighbours. Within the family adopted for the plastic-weight export (Qwen3-Embedding), increasing model scale from approximately \textbf{2B} to \textbf{4B} parameters improved clean-holdout RMSE by roughly \textbf{0.6\,g} in the reported runs (approximately 3.6\,g$\rightarrow$3.0\,g), signalling that retrieval-oriented geometry carries more graded material signal than purely lexical overlap. Each product paragraph is embedded as \texttt{Instruct: \{task\}\textbackslash nQuery: \{text\}} with \texttt{task} fixed to \emph{Estimate plastic packaging weight from product metadata} (the \texttt{EMBEDDING\_TASK} constant in the export scripts), so the vector space is steered toward the regression objective rather than generic product similarity.
 
-\subsection{XGBoost regression on frozen embeddings}
+\subsubsection{XGBoost regression on frozen embeddings}
 Embedding dimensions reach the low thousands after concatenation (text $\pm$ image). Elastic net-style linear heads on raw vectors performed poorly in early trials (\textbf{Ridge} reached near \textbf{8.2\,g} RMSE in the same embedding setup), presumably because correlated directions and heterogeneous signal-to-noise required selective, nonlinear shrinkage rather than dense $\ell_2$. \textbf{XGBoost} exposes depth, sampling, split randomness, and explicit $\ell_1/\ell_2$ regularisers; it was combined with grid search (\texttt{GridSearchCV}, three folds) matching the tooling in \filepath{experiments/Modelestimateplastics/embedding_pipeline/train_xgboost.py}. Tree ensembles interpolate between memorising barcode-specific artefacts and exploiting smooth directions in semantic space far more gracefully than naive linear pooling for this dimensional regime.
 
-\subsection{Frozen vision stacks versus dense text}
+\subsubsection{Frozen vision stacks versus dense text}
 Beyond OCR and captions, experiments were conducted on regressing gram targets from static contributor photos alongside frozen encoders---consumer packs often emboss net weights visible only in pixels, whereas sparse OFF fields omit them entirely. Everyday photography is unreliable: crops may show only barcodes or ingredient tables, multipacks picture three units while the JSON label records a single portion, and zoom levels rarely standardise. Under that contributor noise, raw vision features do not automatically beat instruction-tuned text even when their inductive bias looks attractive on paper.
 
 \paragraph{Towers under test}
 \begin{sloppypar}
-Unless stated otherwise, \(\ell_2\)-normalised backbone outputs are fed to the same XGBoost grid as above. Freezing keeps compute tractable and isolates representation quality. The benchmarks included \textbf{DINOv2 ViT-base}~\cite{oquab2024dinov2} (\texttt{facebook/dinov2-base}), the \textbf{DINOv3 ViT-L/16 checkpoint trained on Meta's Curated + LVD-1689M mixture}~\cite{simeoni2025dinov3} (\texttt{facebook/\allowbreak dinov3-vitl16-\allowbreak pretrain-\allowbreak lvd1689m}), \textbf{SigLIP base}~\cite{zhai2023siglip} (\texttt{google/siglip-base-\allowbreak patch16-\allowbreak 224}), and \textbf{Qwen3-VL-Embedding-2B} driven in image-only mode with the stock packaging prompt~\cite{liu2026qwen3vl}.
+Unless stated otherwise, \(\ell_2\)-normalised backbone outputs are fed to the same XGBoost grid as above. Freezing keeps compute tractable and isolates representation quality. The benchmarks included \textbf{DINOv2 ViT-base}~\cite{oquab2024dinov2} (\texttt{facebook/dinov2-base}), the \textbf{DINOv3 ViT-L/16 checkpoint trained on Meta's Curated + LVD-1689M mixture}~\cite{simeoni2025dinov3} (\texttt{facebook/\allowbreak dinov3-vitl16-\allowbreak pretrain-\allowbreak lvd1689m}), \textbf{SigLIP base}~\cite{zhai2023siglip} (\texttt{google/siglip-base-\allowbreak patch16-\allowbreak 224}), and \textbf{Qwen3-VL-Embedding-2B} driven in image-only mode with the stock packaging prompt~\cite{liu2026qwen3vl}. Only the text tower receives the task instruction above; DINO, SigLIP, and EVA expose no analogous conditioning interface, which may widen the modality gap beyond raw photograph noise.
 \end{sloppypar}
 
-\begin{table*}[!t]
-\caption{Frozen embeddings with XGBoost heads: plastic-weight RMSE/MAE (grams).}
-\label{tab:embedding-image-backbones}
-\centering
-{\footnotesize
-\begin{tabular}{llrrrr}
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{@{}l@{\hspace{3pt}}crrr@{}}
 \hline
-Modality \& encoder & Train protocol & $|D_{\mathrm{train}}|$ & Train RMSE (g) & Test RMSE (g) & Test MAE (g) \\
+Encoder & $n$ & Tr.\,RMSE & Te.\,RMSE & Te.\,MAE \\
 \hline
-Qwen3-Embedding-4B (text-only) & full rows & 5118 & 4.67 & \textbf{3.49} & 2.09 \\
-SigLIP base (image-only) & keep zero vectors & 5118 & 7.03 & 8.28 & 5.11 \\
-Qwen3-VL-Embed.\ 2B (image-only) & keep zero vectors & 5118 & 6.87 & 6.95 & 4.45 \\
-DINOv2 ViT-base (image-only) & keep zero vectors & 5118 & 7.15 & 8.07 & 4.96 \\
-DINOv2 ViT-base (image-only) & drop null vectors & 3236 & 3.97 & 8.24 & 5.18 \\
-DINOv3 ViT-L/16 (\texttt{lvd1689m}) & keep zero vectors & 5118 & 10.49 & 10.10 & 6.67 \\
-EVA02-CLIP-bigE-14-plus (image-only) & keep zero vectors & 5118 & 7.24 & 8.80 & 5.64 \\
+Qwen3-4B text (full) & 5118 & 4.67 & \textbf{3.49} & 2.09 \\
+SigLIP image (zero) & 5118 & 7.03 & 8.28 & 5.11 \\
+Qwen3-VL image (zero) & 5118 & 6.87 & 6.95 & 4.45 \\
+DINOv2 image (zero) & 5118 & 7.15 & 8.07 & 4.96 \\
+DINOv2 image (drop) & 3236 & 3.97 & 8.24 & 5.18 \\
+DINOv3-L image (zero) & 5118 & 10.49 & 10.10 & 6.67 \\
+EVA02-CLIP image (zero) & 5118 & 7.24 & 8.80 & 5.64 \\
 \hline
-\end{tabular}%
-}
-\end{table*}
+\end{tabular}
+\par\vspace{0.35\baselineskip}
+\refstepcounter{table}\label{tab:embedding-image-backbones}%
+\textbf{TABLE~\thetable}\par
+Frozen embeddings with XGBoost heads (clean holdout; grams). ``Zero'' keeps missing-image rows as zero vectors; ``drop'' removes them.\par
+\end{center}
 
-\noindent
-Table~\ref{tab:embedding-image-backbones} presents the evaluation metrics for frozen embeddings combined with XGBoost regression heads. The evaluation pipeline proceeds in three distinct stages. 
+Table~\ref{tab:embedding-image-backbones} reports frozen-encoder results with the same XGBoost head. Each OFF row is embedded once---metadata through Qwen3-Embedding-4B, or the contributor photo through an image tower---without fine-tuning on plastic labels. The vector is regressed against declared plastic mass in grams using the grid in Section~\ref{sec:embedding-regression}. Train RMSE is in-sample fit on the training split; test RMSE and MAE are on the manually audited holdout ($|D_{\mathrm{test}}| = 125$; Section~\ref{sec:plastic-data}), comparable to the TF--IDF baselines in Table~\ref{tab:regression-performance}. Dense text achieves the lowest test RMSE (3.49\,g) and MAE (2.09\,g). Image-only towers cluster between $\approx 7$\,g and $\approx 10$\,g test RMSE despite seeing the pack pixels---contributor photos are often misaligned with aggregate JSON weights, while text fields still list materials and shapes when the image is uninformative.
 
-First (Feature Extraction), each OFF product row is processed by either concatenating the textual metadata and passing it through a frozen text encoder (Qwen3-Embedding-4B), or by passing the contributor photograph through a frozen image encoder (such as SigLIP, DINOv2, DINOv3, Qwen3-VL-Embedding, or EVA02-CLIP). These encoders are not fine-tuned on plastic labels; they simply output a fixed-length embedding of a few thousand dimensions to summarize semantics or appearance. Second (Model Training), this embedding is fed into an XGBoost regressor using the same hyper-parameter grid described in Section~\ref{sec:embedding-regression}, targeting the declared plastic mass in grams. Third (Evaluation), performance is measured in grams to allow direct comparison with the TF-IDF baselines in Table~\ref{tab:regression-performance}. Train RMSE measures the model fit on the training split, while Test RMSE and Test MAE are computed on the manually audited clean holdout ($|D_{\mathrm{test}}| = 125$), where labels were verified against photos (see Section~\ref{sec:plastic-data}). Because Mean Absolute Error (MAE) averages absolute differences without squaring them, it remains gentler to occasional outliers than RMSE.
+\paragraph{Merging text and image heads}
+Pack photos should carry cues absent from metadata, yet combining modalities remained difficult once separate XGBoost heads were trained.
 
-The results show that dense text embeddings achieve the lowest test RMSE (3.49\,g) and test MAE (2.09\,g). In contrast, all image-only encoders produce higher errors, ranging from approximately 6.9\,g to 10.1\,g RMSE, despite processing the actual packaging pixels. This performance gap is not an implementation bug but a fundamental signal issue: contributor photographs are often misaligned with the aggregate JSON weights, while textual fields consistently list materials and shapes even if the provided image is uninformative.
+\begin{center}
+\footnotesize
+\setlength{\tabcolsep}{3pt}
+\begin{tabular}{@{}lrr@{}}
+\hline
+Setting & Te.\,MAE (g) & Te.\,RMSE (g) \\
+\hline
+Text head only & 2.09 & 3.49 \\
+DINOv2 image head only & 2.99 & 5.52 \\
+Text + DINO emb.\ (32-PCA image) & 2.08 & 3.83 \\
+Blend / gated blend (text+image pred.) & 2.99 & 5.52 \\
+Stacked ridge meta (best MAE) & 2.07 & 3.71 \\
+Meta-stack XGB (requested run) & 2.10 & 3.78 \\
+\hline
+\end{tabular}
+\par\vspace{0.35\baselineskip}
+\refstepcounter{table}\label{tab:smart-merge}%
+\textbf{TABLE~\thetable}\par
+Post-hoc merge of Qwen3-text and DINOv2-image XGBoost heads (clean holdout).\par
+\end{center}
+
+Table~\ref{tab:smart-merge} lists a \texttt{smart\_merge} post-hoc study on the same clean holdout: independently fitted Qwen3-text and DINOv2-image predictors, a joint text+DINO embedding model, and several blend/stack strategies over their outputs. The text head alone is strongest on RMSE (3.49\,g); the image head is several grams worse (5.52\,g). Concatenating embeddings with a 32-dimensional PCA on the image block does not beat text (3.83\,g RMSE). Convex and gated blends of the two prediction streams select $\alpha{=}0$, discarding the image stream entirely. Stacking on in-sample train predictions yields at best 2.07\,g MAE / 3.71\,g RMSE (ridge meta-stack) and 2.10\,g / 3.78\,g with meta-stack XGB---marginal MAE movement, with RMSE still above text-only. The pattern is consistent with noisy image embeddings swamping a stronger text channel rather than with fusion being impossible in principle.
 
 \paragraph{Interpreting the gaps}
-The refreshed benchmark closes an earlier inconsistency (low train error on vision with suspiciously optimistic test scores): under the current snapshot every image-only tower clusters between $\approx 7$\,g and $\approx 10$\,g clean-test RMSE, i.e.\ several grams worse than the $3.49$\,g text embedding baseline. The remaining spread between vision backbones therefore reflects genuine encoder differences under contributor noise, not label leakage.
-
-Among the zero-imputed image encoders, \textbf{Qwen3-VL-Embedding}~\cite{liu2026qwen3vl} is still best on this split (6.95\,g), followed by \textbf{DINOv2}~\cite{oquab2024dinov2} (8.07\,g), \textbf{SigLIP}~\cite{zhai2023siglip} (8.28\,g), and \textbf{EVA02-CLIP-bigE-14-plus} (8.80\,g), while \textbf{DINOv3}~\cite{simeoni2025dinov3} anchors the bottom (\(\approx\)10\,g RMSE). This ordering supports the same conclusion: stronger generic vision pretraining does not directly translate into lower plastic-mass error under noisy contributor photos and aggregate JSON labels.
+Among zero-imputed image encoders, \textbf{Qwen3-VL-Embedding}~\cite{liu2026qwen3vl} is strongest (6.95\,g RMSE), then \textbf{DINOv2}~\cite{oquab2024dinov2} (8.07\,g), \textbf{SigLIP}~\cite{zhai2023siglip} (8.28\,g), and \textbf{EVA02-CLIP-bigE-14-plus} (8.80\,g), with \textbf{DINOv3}~\cite{simeoni2025dinov3} weakest ($\approx$10\,g). Dropping rows without photos lowers train RMSE for DINOv2 but not clean-test error, which is consistent with label--image mismatch rather than missingness alone. Stronger generic pretraining therefore does not map directly to lower plastic-mass error under contributor noise and without task-conditioned image embeddings.
 
 \paragraph{Multimodal fusion}
 Using the refreshed exports, fusion was rerun with two image towers. For \textbf{Qwen3-VL}, direct concatenation with Qwen3 text (\filepath{experiments/Modelestimateplastics/embedding_pipeline/reports/xgb_qwen3_text_plus_qwenvl_table3refresh.json}) yields test RMSE $\approx$4.60\,g; compressing only the image block to 32 Principal Component Analysis (PCA) components (\filepath{experiments/Modelestimateplastics/embedding_pipeline/reports/xgb_qwen3_text_plus_qwenvl_table3refresh_imgpca32.json}) improves to $\approx$3.70\,g. For \textbf{EVA02}, direct concatenation (\filepath{experiments/Modelestimateplastics/embedding_pipeline/reports/xgb_qwen3_text_plus_eva02_table3refresh.json}) yields $\approx$4.73\,g, and image-block PCA to 32 components (\filepath{experiments/Modelestimateplastics/embedding_pipeline/reports/xgb_qwen3_text_plus_eva02_table3refresh_imgpca32.json}) improves to $\approx$4.02\,g. None of these fusion settings beat the 3.49\,g text-only baseline.
@@ -373,45 +380,6 @@ The manuscript followed a single thread: whether plastic packaging can be estima
 RESSER Quanti should therefore be understood as decision support and environmental awareness, not as a substitute for weigh-scale metrology or for downstream waste-composition studies based on refuse imagery as in TrashNet-style benchmarks~\cite{thungyang2016trashnet}. OCR quality, retailer-specific wording, OFF coverage gaps, and inconsistent packaging fields remain binding limits. Future effort is better invested in cleaner component-level supervision, calibrated uncertainty, and broader manual validation than in marginal gains from heavier vision models alone.
 
 Taken together, the introduction and conclusion bracket a problem posed in consumer terms---receipts instead of barcodes, open databases instead of proprietary lifecycle data---while the technical sections spell out how that question was operationalized and measured.
-
-\appendices
-
-\section{Technical Reproducibility Details}
-This appendix summarizes implementation details that are useful for reproducing the prototype. The project is distributed with Docker configurations for the backend, frontend, and database. The default CPU path avoids loading the heaviest models and keeps the application usable on standard machines. The GPU path adds CUDA support and local model execution for OCR, LLM extraction, and embedding experiments.
-
-Development and integration testing were carried out on a workstation with \textbf{16\,GB system RAM} and \textbf{16\,GB VRAM} (NVIDIA GeForce RTX~5070~Ti; see also Section~\ref{sec:limitations}). The combined GPU-oriented Docker image footprint is approximately \textbf{15\,GB} on disk, dominated by model weights in rough round numbers: \textbf{LightOn OCR 2-1B} $\sim$2\,GB, \textbf{Ministral-3-8B} (Q4\_K\_M) $\sim$5\,GB, and \textbf{Qwen3-Embedding-4B} $\sim$7.6\,GB. Those components do not all fit in VRAM at once at full precision alongside runtime overhead; in particular, \textbf{Qwen3-Embedding-4B could not be held resident together with Ministral} on the 16\,GB GPU budget used here. The service therefore relies on \textbf{asynchronous load and unload} of large checkpoints between stages (embedding vs.\ instruction workloads), which trades extra wall-clock latency for staying within a single 16\,GB GPU. That orchestration is an implementation detail tied to this hardware envelope and could be relaxed---for example by staging models across multiple GPUs, using a larger single-GPU budget, or offloading one tower to CPU---without changing the analytical splits in Section~\ref{sec:results}.
-
-Table~\ref{tab:material-summary} lists the main technical components used in the implementation. The table is not part of the core argument of the article, but it records the material constraints behind the methodological choices.
-
-\begin{table}[!t]
-\caption{Prototype implementation stack (summary).}
-\label{tab:material-summary}
-\centering
-\begin{tabular}{lp{0.56\columnwidth}}
-\hline
-Component & Role \\
-\hline
-Docker Compose & Reproducible deployment of the application stack ($\sim$15\,GB image with listed models) \\
-MongoDB & Local Open Food Facts product collection and indexes \\
-LightOn OCR 2-1B & GPU-oriented receipt OCR path ($\sim$2\,GB weights) \\
-Tesseract & CPU fallback OCR engine \\
-Ministral-3-8B & Receipt-line normalization and abbreviation resolution ($\sim$5\,GB, Q4\_K\_M) \\
-Qwen3-Embedding-4B & Frozen text embeddings for plastic-weight regression ($\sim$7.6\,GB) \\
-XGBoost & Regression head for sparse and dense features \\
-\hline
-\end{tabular}
-\end{table}
-
-\noindent Table~\ref{tab:material-summary} lists only the major third-party artefacts; it should be read as a map to the repository rather than as an experimental result. Each row corresponds to one deployable service (database, OCR engine, instruction model, embedding encoder, regressor) that can be swapped or disabled independently when reproducing the measurements in Section~\ref{sec:results}. Exploratory local VLMs (including Gemma\,4 E4B-it captioning discussed in Section~\ref{sec:results}) were evaluated for pack-photo descriptions but are \emph{not} listed as final stack components because the deployed plastic estimates do not depend on them.
-
-The local database is indexed on product keywords, brand names, and French product names. This matters because the fuzzy-matching stage does not compare each receipt line against the full product corpus. Instead, it first retrieves plausible candidates through indexed fields and only then applies similarity ranking. This design keeps latency manageable while preserving the possibility of human-readable match explanations.
-
-\section{Data and Evaluation Notes}
-The plastic datasets used in the experiments are derived from OFF exports. The raw supervision is weak: a product can contain several packaging components, and the recorded mass may correspond to a whole package, a subset of materials, or an approximate contributor entry. For this reason, the regression experiments use filtered training sets and compare against simple baselines rather than presenting the labels as exact ground truth.
-
-The held-out audit set was created to reduce this ambiguity during evaluation. Products were retained only when the packaging fields were coherent with the visible image and metadata. This improves the interpretability of clean-holdout metrics, but it also creates a narrower benchmark than the full consumer-product distribution. The clean set is therefore useful for model comparison and sanity checks, whereas deployment quality still depends on broader database coverage.
-
-Feature engineering follows the same conservative principle. Numeric metadata such as unit count and total quantity is retained, but ablations show that it contributes little compared with text. Vision-derived features are kept as optional enrichment rather than as the primary estimator, because refreshed image-only experiments did not outperform dense text. These findings explain why the final pipeline emphasizes robust text extraction, database linking, and text-based regression before attempting more expensive multimodal fusion.
 
 \section*{Acknowledgment}
 Catalina Suescun Gonzalez and Alex Gabriel for supervision and guidance.
