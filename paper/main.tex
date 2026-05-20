@@ -170,7 +170,7 @@ The prototype is packaged with Docker Compose for the backend, frontend, and loc
 \subsection{Model Design and Implementation}
 
 \subsubsection{OCR and Text Cleaning}
-The system uses a multi-step OCR approach to balance accuracy and computational cost. When GPU acceleration is available, the \textbf{LightOn OCR 2-1B} model is used, which works well with French receipt layouts (it was trained on receipt and had 0 errors on training while being only 1B). To reduce processing time, all images are resized to a maximum dimension of 1024 pixels while preserving the aspect ratio. This reduces OCR latency by around 40\% with no noticeable loss in accuracy.
+The system uses a multi-step OCR approach to balance accuracy and computational cost. When GPU acceleration is available, the \textbf{LightOn OCR 2-1B} model is used, which is optimized for French receipt layouts and exhibits robust training performance despite its compact 1B-parameter scale. To reduce processing time, all images are resized to a maximum dimension of 1024 pixels while preserving the aspect ratio. This reduces OCR latency by around 40\% with no noticeable loss in accuracy.
 
 For multi-page PDFs (usually the one exported from grocery website platform), a simple cropping method based on non-white pixels is applied. This removes large white margins and helps avoid issues such as merged text lines. On CPU-only systems, the pipeline falls back to \textbf{Tesseract}, which avoids loading heavier models and reduces memory usage.
 
