@@ -11,8 +11,7 @@
 % Set path for images
 \graphicspath{{../}}
 
-\title{Plastic waste quantification based on receipts}
-\subtitle{Data/AI pipeline for consumption-stage estimation}
+\title{Plastic waste quantification based on receipts usingData/AI pipeline}
 \author{Arthur Saltel \and Daisuke Nozaki \and Alexis Borne}
 \institute{Groupe RESSER Quanti}
 \date{May 25, 2026}
@@ -153,6 +152,29 @@
     \end{table}
     \vspace{0.3cm}
     \emph{Takeaway:} Text encoders massively outperform vision models on raw contributor photos, primarily due to mismatched/noisy images. Fusion schemes did not beat pure text.
+\end{frame}
+
+\begin{frame}{Data Enrichment: Image Features + Results}
+    \begin{figure}
+        \centering
+        \includegraphics[width=0.68\textwidth,keepaspectratio]{3276320001776.jpg}
+        \caption{Representative OFF pack photo used for visual feature extraction.}
+    \end{figure}
+    \vspace{0.2cm}
+    \begin{itemize}
+        \item Visual captions produce structured cues: part lists, visible material hints, and coarse likelihoods (e.g., `clear\_plastic\_indicator`).
+        \item These cues are converted into boolean/numeric features and appended to the regressor (e.g., `tray\_present`, `is\_beverage\_item`).
+        \item On the clean holdout, image-derived features sometimes help specific categories (e.g., beverage trays) but gave only marginal global gains versus dense text.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Image + Text: Fusion Noise and Pitfalls}
+    \begin{itemize}
+        \item Contributor photos often mismatch OFF weight fields (multipacks, cropped labels, different packings).
+        \item Empirically: text-only (Qwen3-4B) achieved Test RMSE ≈ 3.49g, while image-only towers ranged ≈ 7--10g.
+        \item Fusion attempts (concatenation, PCA compression, gated blends) rarely improved RMSE; many blends defaulted to discarding image input (convex blend \(\alpha=0\)).
+        \item Recommended practice: apply image features only when high-confidence visual cues exist or use compressed image blocks with strong regularisation in the meta-stack.
+    \end{itemize}
 \end{frame}
 
 \section{Discussion \& Conclusion}
