@@ -51,7 +51,10 @@ def get_llm():
         )
     with _llm_lock:
         if _llm_instance is None:
+            import time as _time
+
             print(f"Loading LLM model from {MODEL_PATH}...", flush=True)
+            t_load = _time.perf_counter()
             try:
                 _llm_instance = Llama(
                     model_path=MODEL_PATH,
@@ -64,6 +67,7 @@ def get_llm():
             except Exception as e:
                 print(f"Error loading LLM model: {e}", flush=True)
                 raise e
+            print(f"[timing] LLM load: {_time.perf_counter() - t_load:.2f}s", flush=True)
         return _llm_instance
 
 

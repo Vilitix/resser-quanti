@@ -4,8 +4,14 @@
 
 import os
 import json
+import gc
 model_id = os.getenv("OCR_MODEL_ID", "lightonai/LightOnOCR-2-1B")
 model_path = os.getenv("OCR_MODEL_PATH", model_id)
+_ocr_unload_after_receipt = os.getenv("OCR_UNLOAD_GPU_AFTER_OCR", "0").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
 
 import math
 import difflib
@@ -88,13 +94,17 @@ def get_ocr_model():
         if _ocr_load_failed:
             # Avoid retrying a known-bad model load on each page/slice.
             return None, None
+        import time as _time
+
         print(f"Loading LightOn OCR model on {device}...", flush=True)
         source = _resolve_ocr_source()
         try:
+            t_load = _time.perf_counter()
             _ocr_model = LightOnOcrForConditionalGeneration.from_pretrained(
                 source, torch_dtype=dtype
             ).to(device)
             _ocr_processor = LightOnOcrProcessor.from_pretrained(source)
+            print(f"[timing] LightOn OCR load to {device}: {_time.perf_counter() - t_load:.2f}s", flush=True)
         except Exception as e:
             _ocr_load_failed = True
             print(
@@ -105,6 +115,34 @@ def get_ocr_model():
             return None, None
     return _ocr_model, _ocr_processor
 
+
+def warm_ocr_model() -> None:
+    """Eager-load LightOn on GPU (idle warm-up). No-op on CPU."""
+    if device != "cpu":
+        get_ocr_model()
+
+
+def maybe_unload_ocr_after_receipt() -> None:
+    """Drop LightOn weights from GPU when ``OCR_UNLOAD_GPU_AFTER_OCR=1`` (Docker GPU profile)."""
+    global _ocr_model, _ocr_processor
+    if not _ocr_unload_after_receipt or device == "cpu":
+        return
+    if _ocr_model is None and _ocr_processor is None:
+        return
+    print("Unloading LightOn OCR from GPU (OCR_UNLOAD_GPU_AFTER_OCR=1)...", flush=True)
+    try:
+        del _ocr_model
+    except Exception:
+        pass
+    try:
+        del _ocr_processor
+    except Exception:
+        pass
+    _ocr_model = None
+    _ocr_processor = None
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
 
 
 class TimeLimitStoppingCriteria(StoppingCriteria):
@@ -142,23 +180,40 @@ def run_tesseract_ocr(image_path: str) -> str:
 
 def _preprocess_receipt_image(image_path: str) -> tuple[str, list[str]]:
     """Applies receipt pre-treatment and returns the final image path plus temp files to clean up."""
-    cleanup_paths = []
+    import time as _time
 
+    cleanup_paths = []
+    t0 = _time.perf_counter()
+
+    t_crop = _time.perf_counter()
     cropped_path = crop_to_content(image_path)
     if cropped_path != image_path:
         cleanup_paths.append(cropped_path)
+    print(f"[timing] OCR preprocess crop_to_content: {_time.perf_counter() - t_crop:.2f}s", flush=True)
 
-    deskewed_path = deskew_receipt(cropped_path)
-    if deskewed_path != cropped_path:
-        cleanup_paths.append(deskewed_path)
+    # Deskew is CPU-only (slow on large images); GPU path uses crop + resize only.
+    if device == "cpu":
+        t_deskew = _time.perf_counter()
+        deskewed_path = deskew_receipt(cropped_path)
+        if deskewed_path != cropped_path:
+            cleanup_paths.append(deskewed_path)
+        print(f"[timing] OCR preprocess deskew: {_time.perf_counter() - t_deskew:.2f}s", flush=True)
+    else:
+        deskewed_path = cropped_path
+        print("[timing] OCR preprocess deskew: skipped (GPU path)", flush=True)
 
+    t_ticket = _time.perf_counter()
     ticket_path = crop_to_ticket_rectangle(deskewed_path)
     if ticket_path != deskewed_path:
         cleanup_paths.append(ticket_path)
+    print(f"[timing] OCR preprocess ticket_crop: {_time.perf_counter() - t_ticket:.2f}s", flush=True)
 
+    t_resize = _time.perf_counter()
     resized_path = resize_image_for_ocr(ticket_path, max_dim=1024)
     if resized_path != ticket_path:
         cleanup_paths.append(resized_path)
+    print(f"[timing] OCR preprocess resize: {_time.perf_counter() - t_resize:.2f}s", flush=True)
+    print(f"[timing] OCR preprocess total: {_time.perf_counter() - t0:.2f}s", flush=True)
 
     return resized_path, cleanup_paths
 

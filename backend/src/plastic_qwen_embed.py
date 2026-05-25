@@ -69,6 +69,8 @@ _release_after_plastic = os.getenv("QWEN_RELEASE_EMBEDDING_AFTER_PLASTIC", "0").
 _regressor_lock = threading.Lock()
 _regressor: Optional[Any] = None
 _embed_batch_size = max(1, int(os.getenv("QWEN_PLASTIC_EMBED_BATCH_SIZE", "8")))
+_preload_lock = threading.Lock()
+_preload_thread: Optional[threading.Thread] = None
 
 
 def _default_categories(chain: Optional[str], plastic_info: Optional[dict]) -> str:
@@ -211,6 +213,54 @@ def _load_backend_locked() -> tuple[Any, Any, int]:
 def get_embedding_backend() -> tuple[Any, Any, int]:
     with _backend_lock:
         return _load_backend_locked()
+
+
+def schedule_preload_embedding() -> None:
+    """Background load while LLM extraction runs (``GPU_WARM_IDLE_OCR_LLM`` policy)."""
+    global _preload_thread
+
+    def _run() -> None:
+        try:
+            get_embedding_backend()
+            print("Qwen embedding background preload finished.", flush=True)
+        except Exception as e:
+            print(f"Warning: Qwen embedding background preload failed: {e}", flush=True)
+
+    with _backend_lock:
+        if _backend is not None:
+            return
+    with _preload_lock:
+        if _preload_thread is not None and _preload_thread.is_alive():
+            return
+        _preload_thread = threading.Thread(
+            target=_run, name="qwen-embed-preload", daemon=True
+        )
+        _preload_thread.start()
+        print("Qwen embedding background preload started.", flush=True)
+
+
+def wait_embedding_ready(timeout: float = 900.0) -> None:
+    """Block until background preload completes, or load synchronously."""
+    global _preload_thread
+    with _preload_lock:
+        t = _preload_thread
+    if t is not None and t.is_alive():
+        print("Waiting for Qwen embedding preload...", flush=True)
+        t.join(timeout=timeout)
+        if t.is_alive():
+            raise TimeoutError(
+                f"Qwen embedding preload did not finish within {timeout}s"
+            )
+    with _preload_lock:
+        _preload_thread = None
+    get_embedding_backend()
+
+
+def cancel_preload() -> None:
+    """Best-effort: clear preload thread handle (daemon thread may still finish)."""
+    global _preload_thread
+    with _preload_lock:
+        _preload_thread = None
 
 
 def release_embedding_backend() -> None:

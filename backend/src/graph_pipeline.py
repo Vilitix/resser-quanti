@@ -29,6 +29,7 @@ import dbtoplastic
 import dictionnary_ticket
 import image_to_plastic
 import brand_lookup
+import gpu_residency
 from receipt_item import ReceiptItem
 
 # --- Module-level CSV cache: loaded once, not per request ---
@@ -73,18 +74,12 @@ def ocr_node(state: GraphState) -> Dict[str, Any]:
     print("--- [NODE: OCR] ---", flush=True)
     t0 = time.time()
     try:
-        if torch.cuda.is_available():
-            try:
-                import plastic_qwen_embed
-
-                plastic_qwen_embed.release_embedding_backend()
-            except Exception:
-                pass
+        gpu_residency.prepare_for_ocr()
         ocr_text = ocr.get_ocr_text(state["path"])
         try:
-            ocr.maybe_unload_ocr_after_receipt()
+            gpu_residency.on_ocr_finished()
         except Exception as e:
-            print(f"Warning: maybe_unload_ocr_after_receipt: {e}", flush=True)
+            print(f"Warning: on_ocr_finished: {e}", flush=True)
         print(f"OCR text acquired (length: {len(ocr_text)}).\n{ocr_text}\n", flush=True)
         return {
             "ocr_text": ocr_text,
@@ -143,6 +138,10 @@ def extraction_node(state: GraphState) -> Dict[str, Any]:
         # clean_post_llm. At that point normalized_name is in its final clean state,
         # matching exactly what the user confirmed via the frontend.
 
+        try:
+            gpu_residency.on_extraction_finished()
+        except Exception as e:
+            print(f"Warning: on_extraction_finished: {e}", flush=True)
         return {
             "items": items,
             "chain": chain,
@@ -317,25 +316,25 @@ def barcode_to_plastic_node(state: GraphState) -> Dict[str, Any]:
 
     if torch.cuda.is_available():
         stats_extra["plastic_prediction_backend"] = "qwen_embedding_xgb"
-        pipelinellm.release_llm()
         import plastic_qwen_embed
 
         try:
+            gpu_residency.prepare_for_plastic()
             plastic_qwen_embed.predict_plastic_weights_qwen(items, chain)
         except Exception as e:
             print(f"Qwen plastic prediction error: {e}", flush=True)
         finally:
-            try:
-                plastic_qwen_embed.release_embedding_if_configured_after_plastic()
-            except Exception as e:
-                print(f"Warning: release_embedding_if_configured_after_plastic: {e}", flush=True)
-            try:
-                gc.collect()
-                if torch.cuda.is_available():
+            if not gpu_residency.warm_idle_enabled():
+                try:
+                    plastic_qwen_embed.release_embedding_if_configured_after_plastic()
+                except Exception as e:
+                    print(f"Warning: release_embedding_if_configured_after_plastic: {e}", flush=True)
+                try:
+                    gc.collect()
                     torch.cuda.empty_cache()
-            except Exception:
-                pass
-            pipelinellm.schedule_warm_llm()
+                except Exception:
+                    pass
+                pipelinellm.schedule_warm_llm()
     else:
         stats_extra["plastic_prediction_backend"] = "mongo_sklearn"
         global _classification_model_payload
@@ -488,7 +487,10 @@ def run_receipt_pipeline(file_path: str, use_llm: bool = True):
         "error": None,
         "use_llm": use_llm,
     }
-    return app_graph.invoke(initial_state)
+    try:
+        return app_graph.invoke(initial_state)
+    finally:
+        gpu_residency.restore_idle_after_pipeline()
 
 
 if __name__ == "__main__":

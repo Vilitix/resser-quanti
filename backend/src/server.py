@@ -14,6 +14,7 @@ import dictionnary_ticket
 import dbtoplastic
 import ocr
 import pipelinellm
+import gpu_residency
 
 
 app = FastAPI(title="RESSER Quanti API")
@@ -31,16 +32,24 @@ app.add_middleware(
 USE_LLM = ocr.device != "cpu" and pipelinellm.Llama is not None
 if not USE_LLM:
     print("WARNING: No GPU detected. Falling back to Regex-based extraction (extract_from_ocr).")
-else:
-    # Pre-load LLM at startup to avoid delay on first ticket
-    try:
-        print("Pre-loading LLM model...")
-        pipelinellm.get_llm()
-    except Exception as e:
-        print(f"FAILED to pre-load LLM: {e}")
 
 # Initialize mapping table (kept for the confirm endpoint)
 mapping_table = dictionnary_ticket.load_from_csv()
+
+
+@app.on_event("startup")
+def _startup_warm_gpu_models() -> None:
+    """Warm GPU once per worker (avoids uvicorn --reload parent/child double-load)."""
+    if not USE_LLM:
+        return
+    try:
+        if gpu_residency.warm_idle_enabled():
+            gpu_residency.warm_idle_gpu_models()
+        else:
+            print("Pre-loading LLM model...", flush=True)
+            pipelinellm.get_llm()
+    except Exception as e:
+        print(f"Warning: startup GPU warm-up failed: {e}", flush=True)
 
 @app.post("/api/mapping/confirm")
 async def confirm_mapping(item_name: str, chain: str, barcode: str):
@@ -224,6 +233,7 @@ async def upload_file(file: UploadFile = File(...)):
         except Exception as e:
             yield json.dumps({"type": "error", "message": f"Erreur fatale: {str(e)}"}) + "\n"
         finally:
+            gpu_residency.restore_idle_after_pipeline()
             if os.path.exists(tmp_path):
                 os.remove(tmp_path)
 
