@@ -9,12 +9,17 @@ cleandataset/data/final_dataset
 /experiments/Modelestimateplastics/embedding_pipeline/dropped_image
 /experiments/Modelestimateplastics/embedding_pipeline/reports
 /experiments/Modelestimateplastics/embedding_pipeline/embeddings
-*.log 
-*.bbl
-*.aux
-*.blg
-*.bst 
-*.cls
+
+/paper/*
+!/paper/
+!/paper/*.tex
+!/paper/*.pdf
+!/paper/*.bib
+!/paper/*.svg
+!/paper/oral/
+/paper/oral/*
+!/paper/oral/*.tex
+!/paper/oral/*.pdf
 /paper/*svg-tex*
 /paper/svg-inkscape/
 
