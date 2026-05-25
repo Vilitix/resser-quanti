@@ -1,0 +1,179 @@
+\documentclass{beamer}
+\usetheme{default}
+\usecolortheme{seahorse}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+
+% Set path for images
+\graphicspath{{../}}
+
+\title{Plastic waste quantification based on receipts}
+\subtitle{Data/AI pipeline for consumption-stage estimation}
+\author{Arthur Saltel \and Daisuke Nozaki \and Alexis Borne}
+\institute{Groupe RESSER Quanti}
+\date{May 25, 2026}
+
+\begin{document}
+
+\begin{frame}
+    \titlepage
+\end{frame}
+
+\begin{frame}{Outline}
+    \tableofcontents
+\end{frame}
+
+\section{Context \& Motivation}
+
+\begin{frame}{The Plastic Waste Challenge}
+    \begin{itemize}
+        \item \textbf{Single-use plastics} remain a major environmental concern.
+        \item Existing methods analyze waste \emph{after} sorting (post-consumption).
+        \item \textbf{Goal:} Shift quantification to the \emph{consumption stage} directly at the point of purchase.
+        \item \textbf{Why receipts?} A single image captures an entire shopping trip, removing the burden of scanning barcodes individually.
+        \item Provides direct consumer-facing environmental awareness.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Technical Bottlenecks}
+    Extracting plastic estimates from unstructured receipts presents specific challenges:
+    \begin{enumerate}
+        \item \textbf{Sensor to Text:} Low resolution, uneven lighting, skew, and thermal printing degrade OCR accuracy.
+        \item \textbf{Text to Product:} Receipt lines use non-standard retailer abbreviations to be matched with the Open Food Facts (OFF) database.
+        \item \textbf{Product to Features:} Attributes are scattered across multiple sparse fields.
+        \item \textbf{Features to Grams:} Ground-truth packaging weights are crowd-sourced and noisy.
+    \end{enumerate}
+\end{frame}
+
+\section{The Tool: Architecture \& Pipeline}
+
+\begin{frame}{Overall Pipeline}
+    \begin{figure}
+        \centering
+        % Fallback to included pdf if svg isn't directly supported in beamer without shell-escape
+        \includegraphics[width=0.9\textwidth, height=0.6\textheight, keepaspectratio]{pipeline.pdf}
+        \caption{End-to-end receipt extraction and plastic estimation architecture.}
+    \end{figure}
+\end{frame}
+
+\begin{frame}{Pipeline Stages}
+    \begin{itemize}
+        \item \textbf{Preprocessing:} Margin cropping and resizing (1024px) yielding 40\% reduction in OCR latency without accuracy loss.
+        \item \textbf{OCR Engine:} 
+        \begin{itemize}
+            \item \emph{GPU:} LightOn OCR 2-1B (optimized for French layouts).
+            \item \emph{CPU fallback:} Tesseract OCR.
+        \end{itemize}
+        \item \textbf{Cleaning \& Normalization:} Rule-based cleaning and LLM-based disambiguation (Ministral-3-8B) of cryptic abbreviations.
+        \item \textbf{Fuzzy Linking:} Multi-tiered heuristic mapping to a local \textbf{Open Food Facts} mirror using characters and tokens.
+    \end{itemize}
+\end{frame}
+
+\section{Experiments \& Results}
+
+\begin{frame}{Dataset \& Held-out Audit}
+    \begin{itemize}
+        \item \textbf{Training Data:} Mined from Open Food Facts metadata.
+        \begin{itemize}
+            \item $\sim$7,500 products with declared packaging weight.
+            \item $\sim$5,600 reference "plastic" in packaging.
+        \end{itemize}
+        \item \textbf{Label Noise:} Crowd-sourced estimates often misalign with actual packaging images.
+        \item \textbf{Held-out Audit:} A clean subset of \textbf{120 products} was meticulously hand-verified.
+        \item Models fall into three tasks: Classification, Sparse Regression, and Dense Embedding Regression.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Classification Task}
+    \textbf{Task:} Binary prediction of plastic presence using stratified 5-fold CV.
+    
+    \vspace{0.5cm}
+    \begin{table}
+        \centering
+        \begin{tabular}{lc}
+        \toprule
+        \textbf{Model} & \textbf{F1 Score (Weighted)} \\
+        \midrule
+        Dummy (Most Frequent) & $0.332 \pm 0.000$ \\
+        Gradient Boosting & $0.728 \pm 0.022$ \\
+        Random Forest & $0.748 \pm 0.010$ \\
+        \textbf{Logistic Regression} & $\mathbf{0.769 \pm 0.015}$ \\
+        \bottomrule
+        \end{tabular}
+    \end{table}
+    \vspace{0.5cm}
+    \emph{Takeaway:} The discriminative structure of the text features is largely linear.
+\end{frame}
+
+\begin{frame}{Regression Task: Sparse Text (TF-IDF)}
+    \textbf{Task:} Estimate plastic packaging weight in grams using TF-IDF text features.
+    
+    \vspace{0.3cm}
+    \begin{table}
+        \centering
+        \small
+        \begin{tabular}{lcc}
+        \toprule
+        \textbf{Configuration} & \textbf{Test RMSE (g)} & \textbf{$R^2$} \\
+        \midrule
+        Dummy (mean) & --- & 0.0000 \\
+        Old TF-IDF (unigrams) & 7.377 & 0.5934 \\
+        \textbf{New TF-IDF (Bigrams)} & \textbf{7.319} & \textbf{0.5998} \\
+        \bottomrule
+        \end{tabular}
+    \end{table}
+    \vspace{0.3cm}
+    \begin{itemize}
+        \item Upgrading ``Shapes \& materials'' to bigrams captured patterns like "PET-bottle" and reduced errors.
+        \item Achieved a 35\% relative error reduction over the baseline.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Dense Embeddings \& Multimodal Models}
+    \textbf{Task:} Regression using rich metadata vector representations (Qwen3-Embedding-4B) \& Vision models (DINOv2, SigLIP).
+    
+    \vspace{0.3cm}
+    \begin{table}
+        \centering
+        \footnotesize
+        \begin{tabular}{lcc}
+        \toprule
+        \textbf{Encoder} & \textbf{Test RMSE (g)} & \textbf{Test MAE (g)} \\
+        \midrule
+        \textbf{Qwen3-4B text (full)} & \textbf{3.49} & \textbf{2.09} \\
+        Qwen3-VL image (zero) & 6.95 & 4.45 \\
+        DINOv2 image (zero) & 8.07 & 4.96 \\
+        SigLIP image (zero) & 8.28 & 5.11 \\
+        \bottomrule
+        \end{tabular}
+    \end{table}
+    \vspace{0.3cm}
+    \emph{Takeaway:} Text encoders massively outperform vision models on raw contributor photos, primarily due to mismatched/noisy images. Fusion schemes did not beat pure text.
+\end{frame}
+
+\section{Discussion \& Conclusion}
+
+\begin{frame}{Limitations}
+    \begin{itemize}
+        \item \textbf{Hardware Constraints:} Required careful management of 16GB VRAM (loading/unloading checkpoints).
+        \item \textbf{OCR Layout Issues:} Struggles with complex multi-column ticket formats.
+        \item \textbf{Data Quality:} $\sim$40\% remaining variance largely due to incomplete OFF metadata and missing structural features.
+    \end{itemize}
+\end{frame}
+
+\begin{frame}{Conclusion}
+    \begin{itemize}
+        \item Developed a robust, end-to-end prototype predicting plastic waste directly from grocery receipts.
+        \item Structured textual metadata and dense embeddings proved significantly more performant and reliable than visual features on crowd-sourced photos.
+        \item Achieved promising accuracy (Test MAE of $\approx 2.1$g) while remaining compatible with commodity hardware limits.
+        \item Provides a viable alternative to barcode scanning for tracking consumer plastic footprint.
+    \end{itemize}
+    \vspace{0.5cm}
+    \center{\Large \textbf{Thank you for your attention!}}
+\end{frame}
+
+\end{document}
