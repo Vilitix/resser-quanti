@@ -14,7 +14,9 @@ services:
       # Qwen embedding: path set in docker-compose.yml (/models mount); full weights: Qwen/Qwen3-Embedding-4B
       # Free ~2–4 GiB after OCR so Qwen is not CPU-offloaded by device_map=auto; next receipt reloads LightOn once.
       - OCR_UNLOAD_GPU_AFTER_OCR=1
-      # Prefer whole 4B on GPU 0 after OCR+LLM release (OOM if VRAM still too tight).
+      # Idle: OCR+LLM resident; after OCR unload OCR and preload Qwen during LLM; end: drop Qwen, warm OCR+LLM.
+      - GPU_WARM_IDLE_OCR_LLM=1
+      # Prefer whole 4B on GPU 0 after LLM release at plastic step (OOM if VRAM still too tight).
       - QWEN_EMBEDDING_DEVICE_MAP=cuda
       - QWEN_TEXTONLY_XGBOOST_PATH=/experiments/Modelestimateplastics/saved_models/qwen_textonly_xgboost.joblib
       # Optional: persist HF cache across container recreations
