@@ -65,6 +65,18 @@ python experiments/Modelestimateplastics/embedding_pipeline/merge_embeddings.py 
   --output qwen3_text_plus_siglip.npz
 ```
 
+## Receipt-level error (simulated basket size 15)
+
+Always uses the clean holdout from Mongo `packagings_with_weights_cleaned` (~120 audited products—the same split as the paper). Synthetic receipts sample 15 lines with replacement from that pool:
+
+```bash
+python measure_receipt_error.py --predictions-csv reports/xgb_<run>_predictions.csv
+# or
+python measure_receipt_error.py embeddings/qwen3_text__....npz --model saved_models/xgb_....joblib
+```
+
+Reports **signed** ``sum(pred-true)``, **|signed sum|``, and **sum(|error|)** per receipt (grams), averaged over 1000 simulations (``--n-receipts``, ``--receipt-size``).
+
 ## Train XGBoost
 
 ```bash
