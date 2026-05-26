@@ -154,6 +154,38 @@
     \emph{Takeaway:} Text encoders massively outperform vision models on raw contributor photos, primarily due to mismatched/noisy images. Fusion schemes did not beat pure text.
 \end{frame}
 
+\begin{frame}{Best Holdout Model \& Receipt-Level Error}
+    \textbf{Best configuration:} Qwen3-Embedding-4B (text) + DINOv2 (image) $\rightarrow$ XGBoost on the clean holdout ($n = 125$).
+
+    \vspace{0.35cm}
+    \begin{columns}[T]
+        \column{0.48\textwidth}
+        \textbf{Per product}
+        \begin{itemize}
+            \item \textbf{Test MAE: 2.08\,g}
+            \item Test RMSE: 3.83\,g
+            \item $R^2 = 0.84$
+        \end{itemize}
+
+        \column{0.52\textwidth}
+        \textbf{Per receipt} (15 lines, 1000 bootstrap draws)
+        \vspace{0.15cm}
+
+        {\footnotesize
+        \begin{tabular}{@{}p{0.58\linewidth}r@{}}
+        Mean true plastic (15 items) & 158.6\,g \\
+        $|\sum_i (y_{\mathrm{pred},i} - y_{\mathrm{true},i})|$ (mean) & 16.4\,g \\
+        Relative net error ($\approx$16.4\,g / 158.6\,g) & $\mathbf{10.4\%}$ \\
+        95\% CI on $|\sum \Delta|$ & [15.6, 17.3]\,g \\
+        \end{tabular}
+        }
+    \end{columns}
+
+    \vspace{0.25cm}
+    \footnotesize
+    Basket totals: mean $\sum_i y_{\mathrm{true},i}$ over the same 1000 simulated 15-line draws from the clean holdout ($\approx 10.6$\,g plastic per product on average). Signed net bias $\approx -15.5$\,g $\Rightarrow$ slight under-estimation of total plastic per ticket.
+\end{frame}
+
 \begin{frame}{Data Enrichment: Image Features + Results}
     \begin{figure}
         \centering
@@ -191,7 +223,7 @@
     \begin{itemize}
         \item Developed a robust, end-to-end prototype predicting plastic waste directly from grocery receipts.
         \item Structured textual metadata and dense embeddings proved significantly more performant and reliable than visual features on crowd-sourced photos.
-        \item Achieved promising accuracy (Test MAE of $\approx 2.1$g) while remaining compatible with commodity hardware limits.
+        \item Achieved promising accuracy (best Test MAE of \textbf{2.08\,g} with Qwen3 text + DINOv2 embeddings) while remaining compatible with commodity hardware limits.
         \item Provides a viable alternative to barcode scanning for tracking consumer plastic footprint.
     \end{itemize}
     \vspace{0.5cm}
