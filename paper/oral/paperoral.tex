@@ -11,7 +11,7 @@
 % Set path for images
 \graphicspath{{../}}
 
-\title{Plastic waste quantification based on receipts usingData/AI pipeline}
+\title{Plastic waste quantification based on receipts using Data/AI pipeline}
 \author{Arthur Saltel \and Daisuke Nozaki \and Alexis Borne}
 \institute{Groupe RESSER Quanti}
 \date{May 25, 2026}
@@ -132,6 +132,20 @@
     \end{itemize}
 \end{frame}
 
+\begin{frame}{Data Enrichment: Image Features + Results}
+    \begin{figure}
+        \centering
+        \includegraphics[width=0.48\textwidth,keepaspectratio]{3276320001776.jpg}
+        \caption{Representative OFF pack photo used for visual feature extraction.}
+    \end{figure}
+    \begin{itemize}
+        \item {\scriptsize\ttfamily\raggedright\setlength{\emergencystretch}{2.5em}
+object: box/carton of cookies.\\
+package\_parts: box,carton \quad visible\_material\_hints: cardboard\\
+plastic\_likelihood\_by\_part: box=low,carton=low \quad fill\_level: unknown\par}
+    \end{itemize}
+\end{frame}
+
 \begin{frame}{Dense Embeddings \& Multimodal Models}
     \textbf{Task:} Regression using rich metadata vector representations (Qwen3-Embedding-4B) \& Vision models (DINOv2, SigLIP).
     
@@ -186,19 +200,7 @@
     Basket totals: mean $\sum_i y_{\mathrm{true},i}$ over the same 1000 simulated 15-line draws from the clean holdout ($\approx 10.6$\,g plastic per product on average). Signed net bias $\approx -15.5$\,g $\Rightarrow$ slight under-estimation of total plastic per ticket.
 \end{frame}
 
-\begin{frame}{Data Enrichment: Image Features + Results}
-    \begin{figure}
-        \centering
-        \includegraphics[width=0.68\textwidth,keepaspectratio]{3276320001776.jpg}
-        \caption{Representative OFF pack photo used for visual feature extraction.}
-    \end{figure}
-    \vspace{0.2cm}
-    \begin{itemize}
-        \item Visual captions produce structured cues: part lists, visible material hints, and coarse likelihoods (e.g., `clear\_plastic\_indicator`).
-        \item These cues are converted into boolean/numeric features and appended to the regressor (e.g., `tray\_present`, `is\_beverage\_item`).
-        \item On the clean holdout, image-derived features sometimes help specific categories (e.g., beverage trays) but gave only marginal global gains versus dense text.
-    \end{itemize}
-\end{frame}
+
 
 \begin{frame}{Image + Text: Fusion Noise and Pitfalls}
     \begin{itemize}
@@ -211,17 +213,10 @@
 
 \section{Discussion \& Conclusion}
 
-\begin{frame}{Limitations}
-    \begin{itemize}
-        \item \textbf{Hardware Constraints:} Required careful management of 16GB VRAM (loading/unloading checkpoints).
-        \item \textbf{OCR Layout Issues:} Struggles with complex multi-column ticket formats.
-        \item \textbf{Data Quality:} $\sim$40\% remaining variance largely due to incomplete OFF metadata and missing structural features.
-    \end{itemize}
-\end{frame}
 
 \begin{frame}{Conclusion}
     \begin{itemize}
-        \item Developed a robust, end-to-end prototype predicting plastic waste directly from grocery receipts.
+        \item Developed a robust, end-to-end prototype predicting plastic waste directly from grocery receipts fitting on 16GB VRAM.
         \item Structured textual metadata and dense embeddings proved significantly more performant and reliable than visual features on crowd-sourced photos.
         \item Achieved promising accuracy (best Test MAE of \textbf{2.08\,g} with Qwen3 text + DINOv2 embeddings) while remaining compatible with commodity hardware limits.
         \item Provides a viable alternative to barcode scanning for tracking consumer plastic footprint.
