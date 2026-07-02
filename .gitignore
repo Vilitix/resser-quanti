@@ -28,3 +28,10 @@ models/LightOnOCR-2-1B/
 models/Ministral/
 models/Qwen3-Embedding-4B/
 models/Qwen3-Embedding-4B-GGUF/
+
+# Large database and cache files
+backend/data/off_slim.gz
+*.gz
+*.npz
+experiments/Modelestimateplastics/test_results/
+
