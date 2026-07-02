@@ -181,3 +181,11 @@ Matches extracted products against the Open Food Facts (OFF) database.
 
 ## Technical Documentation
 For detailed information on architectural choices and performance optimizations, refer to [Decisions.md](./Decisions.md).
+
+---
+
+## License
+
+This repository is licensed under the [Creative Commons Attribution 4.0 International (CC BY 4.0)](./LICENSE) license.
+
+[![CC BY 4.0](https://img.shields.io/badge/License-CC%20BY%204.0-lightgrey.svg)](http://creativecommons.org/licenses/by/4.0/)
